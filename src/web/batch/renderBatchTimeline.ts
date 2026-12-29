@@ -322,8 +322,10 @@ export function renderBatchMiniSvg(args: {
   const w = Math.max(1.5, slot - 2);
 
   let maxAbs = 5;
-  for (const b of batches) {
-    const v = returns[b.id]?.batchRetPct;
+  for (let bi = 0; bi < batches.length; bi++) {
+    const kind = maskView.items[bi]?.barKind ?? 'real';
+    if (kind !== 'real') continue;
+    const v = returns[batches[bi].id]?.batchRetPct;
     if (v != null && Number.isFinite(v)) maxAbs = Math.max(maxAbs, Math.abs(v));
   }
 

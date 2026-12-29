@@ -340,6 +340,60 @@ function sectorChip(code: string): HTMLElement {
   return chip!;
 }
 
+function makeSwitchTrade(id: string, code: string, buyIdx: number, sellIdx: number | null): Trade {
+  return {
+    id,
+    type: 'stock',
+    code,
+    name: NAMES[code] ?? code,
+    buyDate: DATES[buyIdx],
+    buyPrice: 100,
+    sellDate: sellIdx != null ? DATES[sellIdx] : null,
+    sellPrice: sellIdx != null ? 105 : null,
+    sectorCode: code === '600002' ? '881102' : '881101',
+  };
+}
+
+function makeMultiPlanProvider(
+  plans: { id: string; label: string; trades: Trade[] }[],
+): FakeProvider {
+  const tables: Record<string, PlanTable> = {};
+  for (const p of plans) {
+    tables[p.id] = {
+      daily: makeDaily(),
+      positions: [],
+      candidates: [],
+      events: [],
+      trades: p.trades.map((t) => ({ ...t })),
+    };
+  }
+  const sectorCodes = ['881101', '881102'];
+  const manifest: Manifest = {
+    schemaVersion: 1,
+    generator: 'back-render',
+    normalized: true,
+    title: '切方案对齐测试',
+    initCash: 1000000,
+    defaultPlan: plans[0].id,
+    plans: plans.map((p, i) => ({ id: p.id, label: p.label, fileKey: `plan-${i}` })),
+    dataEndDate: DATES[DATES.length - 1],
+    startDate: DATES[0],
+    endDate: DATES[DATES.length - 1],
+    layers: { sector: true, stock: true },
+    sectorUniverse: [
+      { code: '881101', name: '板块甲' },
+      { code: '881102', name: '板块乙' },
+    ],
+    sectorScores: {
+      label: '板块强度',
+      dates: DATES,
+      codes: sectorCodes,
+      values: sectorCodes.map((_c, ci) => DATES.map(() => (ci === 0 ? 95 : 88))),
+    },
+  };
+  return new FakeProvider(manifest, tables);
+}
+
 async function waitStockInitialWindow() {
   const card = await screen.findByTestId('stock-kline-card');
   await waitFor(() => {
@@ -833,5 +887,139 @@ describe('App 按批次复盘双模式集成', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(card.getAttribute('data-focused')).toBe('false');
+  });
+
+  it('10. 切方案按用户当前所选批 buyDate 匹配 P2 不同下标的同日期批次', async () => {
+    const provider = makeMultiPlanProvider([
+      {
+        id: 'P1',
+        label: '方案P1',
+        trades: [
+          makeSwitchTrade('p1-t1', '600001', 0, 4),
+          makeSwitchTrade('p1-t2', '600002', 5, 9),
+          makeSwitchTrade('p1-t3', '600003', 12, 16),
+        ],
+      },
+      {
+        id: 'P2',
+        label: '方案P2',
+        trades: [
+          makeSwitchTrade('p2-t1', '600003', 0, 4),
+          makeSwitchTrade('p2-t2', '600001', 2, 6),
+          makeSwitchTrade('p2-t3', '600002', 5, 10),
+        ],
+      },
+    ]);
+    render(<App provider={provider} initialRunId="r1" />);
+    await screen.findByTestId('batch-summary-bar');
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 1 / 3 批');
+    });
+
+    fireEvent.click(screen.getByTestId('batch-next'));
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 2 / 3 批');
+    });
+
+    await selectPlanOption('方案P2');
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 3 / 3 批');
+    });
+  });
+
+  it('11. 切方案无同 buyDate 批次时按当前批次下标 clamp 而非回第 1 批', async () => {
+    const provider = makeMultiPlanProvider([
+      {
+        id: 'P1',
+        label: '方案P1',
+        trades: [
+          makeSwitchTrade('p1-t1', '600001', 0, 4),
+          makeSwitchTrade('p1-t2', '600002', 5, 9),
+          makeSwitchTrade('p1-t3', '600003', 12, 16),
+        ],
+      },
+      {
+        id: 'P3',
+        label: '方案P3',
+        trades: [
+          makeSwitchTrade('p3-t1', '600001', 0, 3),
+          makeSwitchTrade('p3-t2', '600002', 5, 8),
+        ],
+      },
+    ]);
+    render(<App provider={provider} initialRunId="r1" />);
+    await screen.findByTestId('batch-summary-bar');
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 1 / 3 批');
+    });
+
+    fireEvent.click(screen.getByTestId('batch-next'));
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 2 / 3 批');
+    });
+    fireEvent.click(screen.getByTestId('batch-next'));
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 3 / 3 批');
+    });
+
+    await selectPlanOption('方案P3');
+    await waitFor(() => {
+      expect(screen.getByTestId('batch-timeline-pos')).toHaveTextContent('第 2 / 2 批');
+    });
+  });
+
+  it('12. 双图下点腿卡与 ArrowUp ArrowDown 批内换股保留板块图代码与手动缩放窗口', async () => {
+    render(<App provider={makeFixtureProvider()} initialRunId="r1" />);
+    await screen.findByTestId('batch-summary-bar');
+    await waitStockInitialWindow();
+    expect(screen.getByTestId('stock-kline-card')).toHaveTextContent('测试股一');
+
+    fireEvent.click(screen.getByTestId('kv-both'));
+    await waitFor(() => expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true'));
+    await screen.findByTestId('board-kline-card');
+
+    fireEvent.click(sectorChip('881102'));
+    await waitFor(() => {
+      expect(screen.getByTestId('board-kline-card')).toHaveTextContent('板块乙');
+    });
+    expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true');
+
+    const stockCard = screen.getByTestId('stock-kline-card');
+    const spanBeforeZoom = stockCard.getAttribute('data-span')!;
+    fireEvent.click(within(stockCard).getByTestId('kline-zoom-in'));
+    const spanAfterZoom = screen.getByTestId('stock-kline-card').getAttribute('data-span')!;
+    expect(spanAfterZoom).not.toBe(spanBeforeZoom);
+
+    fireEvent.click(legCard('600002'));
+    await waitFor(() => {
+      expect(screen.getByTestId('stock-kline-card')).toHaveTextContent('测试股二');
+    });
+    expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('board-kline-card')).toHaveTextContent('板块乙');
+    expect(screen.getByTestId('stock-kline-card').getAttribute('data-span')).toBe(spanAfterZoom);
+
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    await waitFor(() => {
+      expect(screen.getByTestId('stock-kline-card')).toHaveTextContent('测试股一');
+    });
+    expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('board-kline-card')).toHaveTextContent('板块乙');
+    expect(screen.getByTestId('stock-kline-card').getAttribute('data-span')).toBe(spanAfterZoom);
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(screen.getByTestId('stock-kline-card')).toHaveTextContent('测试股二');
+    });
+    expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('board-kline-card')).toHaveTextContent('板块乙');
+    expect(screen.getByTestId('stock-kline-card').getAttribute('data-span')).toBe(spanAfterZoom);
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByTestId('kv-both')).toHaveAttribute('data-on', 'true');
+    expect(screen.getByTestId('board-kline-card')).toHaveTextContent('板块乙');
+    expect(screen.getByTestId('board-kline-card')).not.toHaveTextContent('板块甲');
+    expect(screen.getByTestId('stock-kline-card').getAttribute('data-span')).toBe(spanAfterZoom);
   });
 });

@@ -657,15 +657,17 @@ function AppInner(props: AppProps) {
     batchIdx: number;
     buyDate: string;
   } | null>(null);
+  const selectedBuyDateRef = useRef<string>('');
 
   useEffect(() => {
     if (loadedPlanIdRef.current !== activePlanId || batches.length === 0) return;
     const prev = lastBatchInitRef.current;
     if (prev && prev.planId === activePlanId && prev.trades === planData.trades) return;
+    const lastBuy = selectedBuyDateRef.current;
     const targetIdx = !prev
       ? 0
       : (() => {
-          const sameDate = batches.findIndex((b) => b.buyDate === prev.buyDate);
+          const sameDate = lastBuy ? batches.findIndex((b) => b.buyDate === lastBuy) : -1;
           return sameDate >= 0 ? sameDate : Math.min(batchIdxRef.current, batches.length - 1);
         })();
     const clampedTarget = Math.max(0, Math.min(batches.length - 1, targetIdx));
@@ -676,6 +678,7 @@ function AppInner(props: AppProps) {
       batchIdx: clampedTarget,
       buyDate: tb.buyDate,
     };
+    selectedBuyDateRef.current = tb.buyDate;
     setBatchIdx(clampedTarget);
     setBatchLegIdx(0);
     setBatchFocusStock(tb.legs[0]?.code ?? null);
@@ -687,6 +690,7 @@ function AppInner(props: AppProps) {
     (bIdx: number, legIdx: number, mode: 'batch' | 'leg') => {
       const b = batches[bIdx];
       if (!b) return;
+      selectedBuyDateRef.current = b.buyDate;
       const clampedLegIdx = b.legs.length
         ? Math.max(0, Math.min(b.legs.length - 1, legIdx))
         : 0;
@@ -705,9 +709,16 @@ function AppInner(props: AppProps) {
 
   const handleSelectBatchLeg = useCallback(
     (legIdx: number) => {
-      selectBatchTarget(safeBatchIdx, legIdx, 'leg');
+      const b = batches[safeBatchIdx];
+      if (!b || b.legs.length === 0) return;
+      const clamped = b.legs[Math.max(0, Math.min(b.legs.length - 1, legIdx))];
+      if (!clamped) return;
+      setBatchLegIdx(clamped.legIndex);
+      setBatchFocusStock(clamped.code);
+      setBatchKViewMode((prev) => (prev === 'sector' ? 'stock' : prev));
+      setBatchHint(null);
     },
-    [selectBatchTarget, safeBatchIdx],
+    [batches, safeBatchIdx],
   );
 
   const onSelectSectorChip = useCallback((code: string) => {

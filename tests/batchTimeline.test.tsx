@@ -353,6 +353,57 @@ describe('renderBatchMiniSvg 与 computeBrushRect', () => {
     expect(realFills.has('#16b876')).toBe(true);
   });
 
+  it('renderBatchMiniSvg 鸟瞰真实柱归一化分母不受遮罩 A B 批次收益影响', () => {
+    const maskView = computeBatchMaskView(BATCHES, 3, DATES, true);
+    expect(maskView.items.some((i) => i.barKind === 'real')).toBe(true);
+    expect(maskView.items.some((i) => i.barKind === 'neutral')).toBe(true);
+
+    const buildReturns = (neutralRet: number): Record<string, BatchReturnStats> => ({
+      'batch-b1': makeStats(10, [10]),
+      'batch-b2': makeStats(neutralRet, [neutralRet]),
+      'batch-b3': makeStats(neutralRet, [neutralRet]),
+      'batch-b4': makeStats(-4, [-4]),
+    });
+
+    const svgA = renderBatchMiniSvg({
+      batches: BATCHES,
+      maskView,
+      returns: buildReturns(50),
+      selectedBatchIdx: 3,
+    });
+    const svgB = renderBatchMiniSvg({
+      batches: BATCHES,
+      maskView,
+      returns: buildReturns(8),
+      selectedBatchIdx: 3,
+    });
+
+    const realTags = (svg: string) =>
+      (svg.match(/<rect class="batch-mini-bar"[^>]*>/g) ?? []).filter((t) =>
+        t.includes('data-tone="real"'),
+      );
+    const neutralTags = (svg: string) =>
+      (svg.match(/<rect class="batch-mini-bar"[^>]*>/g) ?? []).filter((t) =>
+        t.includes('data-tone="neutral"'),
+      );
+
+    const realTagsA = realTags(svgA);
+    const realTagsB = realTags(svgB);
+    expect(realTagsA.length).toBeGreaterThan(0);
+    expect(realTagsB).toEqual(realTagsA);
+
+    const neutralA = neutralTags(svgA);
+    expect(neutralA.length).toBeGreaterThan(0);
+    for (const tag of neutralTags(svgB)) {
+      expect(tag).toContain('height="8"');
+      expect(tag).toContain('fill="#475569"');
+    }
+    for (const tag of neutralA) {
+      expect(tag).toContain('height="8"');
+      expect(tag).toContain('fill="#475569"');
+    }
+  });
+
   it('computeBrushRect 左边距 10、可用宽 1160，首尾与越界钳制正确', () => {
     expect(computeBrushRect(0, 500, 2000).x).toBe(10);
     const end = computeBrushRect(1500, 500, 2000);
