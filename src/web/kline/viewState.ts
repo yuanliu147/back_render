@@ -29,10 +29,11 @@ export interface HoldingBand {
   endDate: string;
 }
 
-interface WindowContext {
+export interface WindowContext {
   dayBarIdx: number;
   totalBars: number;
   maskFuture: boolean;
+  maxBarIdx?: number | null;
 }
 
 const MIN_SPAN = 15;
@@ -55,6 +56,20 @@ function defaultEnd(spanEff: number, ctx: WindowContext): number {
   const baseIdx = ctx.dayBarIdx >= 0 ? ctx.dayBarIdx : ctx.totalBars - 1;
   if (ctx.maskFuture) return baseIdx;
   return Math.min(ctx.totalBars - 1, baseIdx + Math.round((spanEff - 1) * 0.28));
+}
+
+/** 窗口右端允许区间对应的边界（供 maxBarIdx 封顶时的 shift 回夹使用）。 */
+function allowedEnd(span: number, ctx: WindowContext): { minEnd: number; maxEnd: number; defEnd: number } {
+  const spanEff = effectiveSpan(span, ctx.totalBars);
+  const defEnd = defaultEnd(spanEff, ctx);
+  const rawMax = Math.min(
+    ctx.totalBars - 1,
+    ctx.maskFuture ? ctx.dayBarIdx : ctx.totalBars - 1,
+    ctx.maxBarIdx != null ? ctx.maxBarIdx : ctx.totalBars - 1,
+  );
+  const maxEnd = Math.max(0, rawMax);
+  const minEnd = Math.max(0, Math.min(maxEnd, spanEff - 1));
+  return { minEnd, maxEnd, defEnd };
 }
 
 export function initialKlineView(isBoard: boolean, hasBoardRank = false): KlineViewState {
@@ -121,10 +136,16 @@ export function toggleLineOff(s: KlineViewState, label: string): KlineViewState 
   return { ...s, lineOff: { ...s.lineOff, [label]: !s.lineOff[label] } };
 }
 
-export function panKlineX(s: KlineViewState, dBars: number): KlineViewState {
+export function panKlineX(s: KlineViewState, dBars: number, ctx?: WindowContext): KlineViewState {
   const acc = s.accX + dBars;
   const whole = Math.trunc(acc);
-  return { ...s, shift: s.shift + whole, accX: acc - whole };
+  const next = { ...s, shift: s.shift + whole, accX: acc - whole };
+  if (ctx && ctx.maxBarIdx != null) {
+    const { minEnd, maxEnd, defEnd } = allowedEnd(next.span, ctx);
+    const clamped = clamp(next.shift, minEnd - defEnd, maxEnd - defEnd);
+    if (clamped !== next.shift) return { ...next, shift: clamped, accX: 0 };
+  }
+  return next;
 }
 
 export function panKlineY(s: KlineViewState, deltaY: number): KlineViewState {
@@ -134,7 +155,7 @@ export function panKlineY(s: KlineViewState, deltaY: number): KlineViewState {
 
 export function computeKlineWindow(
   s: KlineViewState,
-  opts: { dayBarIdx: number; totalBars: number; maskFuture: boolean },
+  opts: WindowContext,
 ): { s: number; e: number } {
   if (opts.totalBars <= 0) return { s: 0, e: -1 };
   if (opts.maskFuture && opts.dayBarIdx < 0) return { s: 0, e: -1 };
@@ -146,6 +167,12 @@ export function computeKlineWindow(
   let sIdx = Math.max(0, e - spanEff + 1);
   if (opts.maskFuture) sIdx = Math.min(sIdx, Math.max(0, opts.dayBarIdx));
   sIdx = Math.min(sIdx, e);
+  if (opts.maxBarIdx != null) {
+    if (opts.maxBarIdx < 0) return { s: 0, e: -1 };
+    const capE = Math.max(0, Math.min(e, opts.maxBarIdx));
+    const capS = Math.max(0, capE - spanEff + 1);
+    return { s: Math.min(capS, capE), e: capE };
+  }
   return { s: sIdx, e };
 }
 
@@ -153,7 +180,7 @@ export function zoomKline(
   s: KlineViewState,
   factor: number,
   anchorFrac: number,
-  ctx: { dayBarIdx: number; totalBars: number; maskFuture: boolean },
+  ctx: WindowContext,
 ): KlineViewState {
   const span = clamp(Math.round(s.span * factor), MIN_SPAN, MAX_SPAN);
   const oldWin = computeKlineWindow(s, ctx);
@@ -162,7 +189,39 @@ export function zoomKline(
   const anchorIdx = oldWin.s + anchorFrac * (oldWin.e - oldWin.s);
   const newEnd = Math.round(anchorIdx + (1 - anchorFrac) * (span - 1));
   const defEndNew = defaultEnd(effectiveSpan(span, ctx.totalBars), ctx);
-  return { ...s, span, shift: newEnd - defEndNew };
+  const z = { ...s, span, shift: newEnd - defEndNew };
+  if (ctx.maxBarIdx != null) {
+    const { minEnd, maxEnd } = allowedEnd(z.span, ctx);
+    return { ...z, shift: clamp(z.shift, minEnd - defEndNew, maxEnd - defEndNew), accX: 0 };
+  }
+  return z;
+}
+
+export function applyInitialWindow(
+  s: KlineViewState,
+  range: { startIdx: number; endIdx: number },
+  totalBars: number,
+  ctx: { dayBarIdx: number; maskFuture: boolean; maxBarIdx?: number | null },
+): KlineViewState {
+  const span = clamp(Math.max(range.endIdx - range.startIdx + 1, 20), MIN_SPAN, MAX_SPAN);
+  const fullCtx = { ...ctx, totalBars };
+  const maxEnd = allowedEnd(span, fullCtx).maxEnd;
+  const targetEnd = Math.max(0, Math.min(maxEnd, range.endIdx));
+  const spanEff = effectiveSpan(span, totalBars);
+  const shift = targetEnd - defaultEnd(spanEff, fullCtx);
+  return { ...s, span, shift, yPan: 0, accX: 0 };
+}
+
+export function dragPanKline(
+  s: KlineViewState,
+  start: { shift: number; yPan: number; accX: number },
+  dXBars: number,
+  dYPan: number,
+  ctx?: WindowContext,
+): KlineViewState {
+  const base = { ...s, shift: start.shift, yPan: start.yPan, accX: start.accX };
+  const panned = panKlineX(base, dXBars, ctx);
+  return { ...panned, yPan: clamp(start.yPan + dYPan, -Y_PAN_LIMIT, Y_PAN_LIMIT) };
 }
 
 function compareStr(a: string, b: string): number {

@@ -15,6 +15,13 @@ const MUTED = '#8fa1bd';
 const ACCENT = '#38bdf8';
 const HEADER_BG = '#111c30';
 
+export interface IntervalBand {
+  startDate: string;
+  endDate: string;
+  kind: 'batch' | 'leg' | 'idle';
+  label?: string;
+}
+
 export interface RenderMainKlineArgs {
   width: number;
   height?: number;
@@ -27,6 +34,7 @@ export interface RenderMainKlineArgs {
   overlays: ReturnType<typeof computeTradeOverlays>;
   dispBars: KBar[];
   specLines: IndicatorRenderSpec[];
+  intervalBands?: IntervalBand[];
 }
 
 export interface RenderSubStageArgs {
@@ -323,19 +331,60 @@ export function renderMainKlineSvg(args: RenderMainKlineArgs): string {
   const idxByDate = new Map<string, number>();
   for (let i = 0; i < dates.length; i++) idxByDate.set(dates[i], i);
 
-  for (const band of overlays.bands) {
-    let i0 = idxByDate.get(band.startDate) ?? indexAtOrBefore(dates, band.startDate);
-    if (i0 < 0 && dates.length > 0 && band.startDate <= dates[0]) i0 = 0;
-    const i1 = idxByDate.get(band.endDate) ?? indexAtOrBefore(dates, band.endDate);
-    if (i0 < 0 || i1 < 0) continue;
-    const a = Math.max(Math.max(0, s), i0);
-    const bIdx = Math.min(Math.min(e, dispBars.length - 1), i1);
-    if (bIdx < a) continue;
-    const x1 = PLOT_LEFT + (a - s) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
-    const x2 = PLOT_LEFT + (bIdx - s + 1) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
-    out.push(
-      `<rect class="hold-band" x="${f2(x1)}" y="${f2(plotTop)}" width="${f2(Math.max(1, x2 - x1))}" height="${f2(plotBot - plotTop)}" fill="rgba(56,189,248,0.08)" />`,
-    );
+  if (args.intervalBands && args.intervalBands.length > 0) {
+    const styleByKind: Record<IntervalBand['kind'], string> = {
+      batch: 'fill="rgba(56,189,248,0.06)" stroke="#38bdf8" stroke-dasharray="4 3"',
+      leg: 'fill="rgba(56,189,248,0.12)" stroke="none"',
+      idle: 'fill="rgba(148,163,184,0.18)" stroke="none"',
+    };
+    const order: IntervalBand['kind'][] = ['batch', 'idle', 'leg'];
+    const rectParts: string[] = [];
+    const labelParts: string[] = [];
+    const labelBoxes: { x0: number; x1: number }[] = [];
+    for (const kind of order) {
+      for (const band of args.intervalBands) {
+        if (band.kind !== kind) continue;
+        let i0 = idxByDate.get(band.startDate) ?? indexAtOrBefore(dates, band.startDate);
+        if (i0 < 0 && dates.length > 0 && band.startDate <= dates[0]) i0 = 0;
+        const i1 = idxByDate.get(band.endDate) ?? indexAtOrBefore(dates, band.endDate);
+        if (i0 < 0 || i1 < 0) continue;
+        const a = Math.max(Math.max(0, s), i0);
+        const bIdx = Math.min(Math.min(e, dispBars.length - 1), i1);
+        if (bIdx < a) continue;
+        const x1 = PLOT_LEFT + (a - s) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
+        const x2 = PLOT_LEFT + (bIdx - s + 1) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
+        const wPx = Math.max(1, x2 - x1);
+        rectParts.push(
+          `<rect class="interval-band" data-band-kind="${band.kind}" data-start="${esc(band.startDate)}" data-end="${esc(band.endDate)}" x="${f2(x1)}" y="${f2(plotTop)}" width="${f2(wPx)}" height="${f2(plotBot - plotTop)}" ${styleByKind[band.kind]} />`,
+        );
+        if (band.label && wPx >= 40) {
+          const lx = x1 + 4;
+          const lw = band.label.length * 7;
+          if (!labelBoxes.some((b) => lx < b.x1 && lx + lw > b.x0)) {
+            labelBoxes.push({ x0: lx, x1: lx + lw });
+            labelParts.push(
+              `<text class="interval-band-label" data-band-kind="${band.kind}" x="${f2(lx)}" y="${f2(plotTop + 12)}" font-size="10" fill="#38bdf8">${esc(band.label)}</text>`,
+            );
+          }
+        }
+      }
+    }
+    out.push(...rectParts, ...labelParts);
+  } else {
+    for (const band of overlays.bands) {
+      let i0 = idxByDate.get(band.startDate) ?? indexAtOrBefore(dates, band.startDate);
+      if (i0 < 0 && dates.length > 0 && band.startDate <= dates[0]) i0 = 0;
+      const i1 = idxByDate.get(band.endDate) ?? indexAtOrBefore(dates, band.endDate);
+      if (i0 < 0 || i1 < 0) continue;
+      const a = Math.max(Math.max(0, s), i0);
+      const bIdx = Math.min(Math.min(e, dispBars.length - 1), i1);
+      if (bIdx < a) continue;
+      const x1 = PLOT_LEFT + (a - s) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
+      const x2 = PLOT_LEFT + (bIdx - s + 1) * ((right - PLOT_LEFT) / Math.max(1, e - s + 1));
+      out.push(
+        `<rect class="hold-band" x="${f2(x1)}" y="${f2(plotTop)}" width="${f2(Math.max(1, x2 - x1))}" height="${f2(plotBot - plotTop)}" fill="rgba(56,189,248,0.08)" />`,
+      );
+    }
   }
 
   // BOLL 填充带（画在蜡烛下方）

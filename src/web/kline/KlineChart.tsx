@@ -8,8 +8,10 @@ import { positionsAtDate } from '../../shared/snapshots';
 import type { KBar, KlineKind, KlinePayload, PositionSnapshot, Trade } from '../../shared/types';
 import {
   addSubId,
+  applyInitialWindow,
   computeKlineWindow,
   computeTradeOverlays,
+  dragPanKline,
   initialKlineView,
   panKlineX,
   panKlineY,
@@ -30,6 +32,7 @@ import {
   barIndexFromOffset,
   renderMainKlineSvg,
   renderSubStageSvg,
+  type IntervalBand,
 } from './renderKline';
 import { getIndicatorSpec } from '../indicatorsClient';
 import { ParamModal } from '../components/ParamModal';
@@ -54,6 +57,10 @@ export interface KlineChartProps {
   shortcutsSuspended: boolean;
   extraHeader?: React.ReactNode;
   testId?: string;
+  intervalBands?: IntervalBand[];
+  initialWindow?: { startDate: string; endDate: string; token: string | number } | null;
+  maxVisibleDate?: string | null;
+  hideDayCursor?: boolean;
 }
 
 /** 会话内按 instanceKey 记忆完整视图状态（隐藏卸载后再挂载恢复）。 */
@@ -307,6 +314,8 @@ export function KlineChart(props: KlineChartProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const mainBoxRef = useRef<HTMLDivElement | null>(null);
   const identRef = useRef({ instanceKey: props.instanceKey, isBoard: props.isBoard });
+  const lastInitTokenRef = useRef<string | number | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
 
   const updateView = useCallback(
     (updater: (s: KlineViewState) => KlineViewState) => {
@@ -323,12 +332,16 @@ export function KlineChart(props: KlineChartProps) {
     const prev = identRef.current;
     if (prev.instanceKey !== props.instanceKey || prev.isBoard !== props.isBoard) {
       identRef.current = { instanceKey: props.instanceKey, isBoard: props.isBoard };
+      lastInitTokenRef.current = null;
       const next = loadInitialState(props.instanceKey, props.isBoard, !!props.hasBoardScore);
       viewRef.current = next;
       setViewState(next);
       setHoverIdx(null);
     }
   }, [props.instanceKey, props.isBoard, props.hasBoardScore]);
+
+  // 组件卸载时兜底移除未完成的拖拽 window 监听
+  useEffect(() => () => dragCleanupRef.current?.(), []);
 
   // 同步会话缓存与 localStorage 偏好
   useEffect(() => {
@@ -363,6 +376,10 @@ export function KlineChart(props: KlineChartProps) {
   }, [props.payload, priceMode, qfqRes]);
 
   const cursorBarIdx = props.payload ? indexAtOrBefore(props.payload.dates, props.curDate) : -1;
+  const maxBarIdx = useMemo(
+    () => (props.maxVisibleDate && props.payload ? indexAtOrBefore(props.payload.dates, props.maxVisibleDate) : null),
+    [props.maxVisibleDate, props.payload],
+  );
 
   const win = useMemo(
     () =>
@@ -370,16 +387,44 @@ export function KlineChart(props: KlineChartProps) {
         dayBarIdx: cursorBarIdx,
         totalBars: dispBars.length,
         maskFuture: props.maskFuture,
+        maxBarIdx,
       }),
-    [view.span, view.shift, cursorBarIdx, dispBars.length, props.maskFuture], // eslint-disable-line react-hooks/exhaustive-deps
+    [view.span, view.shift, cursorBarIdx, dispBars.length, props.maskFuture, maxBarIdx], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const s = win.s;
   const e = win.e;
+  const ctxWithMax = { dayBarIdx: cursorBarIdx, totalBars: dispBars.length, maskFuture: props.maskFuture, maxBarIdx };
+
+  const resetToInitialWindow = useCallback(() => {
+    const iw = props.initialWindow;
+    if (iw && props.payload) {
+      const startIdx = Math.max(0, indexAtOrBefore(props.payload.dates, iw.startDate));
+      const endIdx = Math.max(startIdx, indexAtOrBefore(props.payload.dates, iw.endDate));
+      updateView((v) =>
+        applyInitialWindow(v, { startIdx, endIdx }, dispBars.length, {
+          dayBarIdx: cursorBarIdx,
+          maskFuture: props.maskFuture,
+          maxBarIdx,
+        }),
+      );
+    } else {
+      updateView((v) => ({ ...v, span: 110, shift: 0, yPan: 0, accX: 0 }));
+    }
+  }, [props.initialWindow, props.payload, dispBars.length, cursorBarIdx, props.maskFuture, maxBarIdx, updateView]);
+
+  // token 变化（或首次非 null / instanceKey 切换后）应用批次初始窗口；token 不变不覆盖用户手动缩放平移
+  useEffect(() => {
+    const iw = props.initialWindow;
+    if (!iw || !props.payload) return;
+    if (lastInitTokenRef.current === iw.token) return;
+    lastInitTokenRef.current = iw.token;
+    resetToInitialWindow();
+  }, [props.initialWindow, props.payload, props.instanceKey, resetToInitialWindow]);
 
   const readIdx =
     hoverIdx !== null && hoverIdx >= s && hoverIdx <= e && hoverIdx >= 0
       ? hoverIdx
-      : cursorBarIdx >= s && cursorBarIdx <= e && cursorBarIdx >= 0
+      : !props.hideDayCursor && cursorBarIdx >= s && cursorBarIdx <= e && cursorBarIdx >= 0
         ? cursorBarIdx
         : -1;
 
@@ -456,8 +501,9 @@ export function KlineChart(props: KlineChartProps) {
       overlays,
       dispBars,
       specLines: mainSpecs,
+      intervalBands: props.intervalBands,
     });
-  }, [props.payload, width, s, e, readIdx, cursorBarIdx, view, overlays, dispBars, mainSpecs]);
+  }, [props.payload, width, s, e, readIdx, cursorBarIdx, view, overlays, dispBars, mainSpecs, props.intervalBands]);
 
   const subStage = useMemo<{ svg: string; height: number }>(() => {
     if (!props.payload) return { svg: '', height: STAGE_H[view.stageSize] ?? STAGE_H.normal };
@@ -501,7 +547,7 @@ export function KlineChart(props: KlineChartProps) {
     const handler = (ev: WheelEvent) => {
       if (!props.focused || props.shortcutsSuspended) return;
       ev.preventDefault();
-      const ctx = { dayBarIdx: cursorBarIdx, totalBars: dispBars.length, maskFuture: props.maskFuture };
+      const ctx = { dayBarIdx: cursorBarIdx, totalBars: dispBars.length, maskFuture: props.maskFuture, maxBarIdx };
 
       if (ev.ctrlKey || ev.metaKey) {
         const rect = el.getBoundingClientRect();
@@ -526,7 +572,7 @@ export function KlineChart(props: KlineChartProps) {
       }
       if (Math.abs(dx) > Math.abs(dy)) {
         const dBars = Math.round(dx / 10) || (dx > 0 ? 1 : -1);
-        updateView((v) => panKlineX(v, dBars));
+        updateView((v) => panKlineX(v, dBars, ctx));
       } else if (dy !== 0) {
         updateView((v) => panKlineY(v, dy));
       }
@@ -542,6 +588,7 @@ export function KlineChart(props: KlineChartProps) {
     cursorBarIdx,
     dispBars.length,
     props.maskFuture,
+    maxBarIdx,
     s,
     e,
     width,
@@ -559,7 +606,7 @@ export function KlineChart(props: KlineChartProps) {
       ) {
         return;
       }
-      const ctx = { dayBarIdx: cursorBarIdx, totalBars: dispBars.length, maskFuture: props.maskFuture };
+      const ctx = { dayBarIdx: cursorBarIdx, totalBars: dispBars.length, maskFuture: props.maskFuture, maxBarIdx };
       if (ev.key === '+' || ev.key === '=') {
         ev.preventDefault();
         updateView((v) => zoomKline(v, 0.8, 0.5, ctx));
@@ -568,7 +615,7 @@ export function KlineChart(props: KlineChartProps) {
         updateView((v) => zoomKline(v, 1.25, 0.5, ctx));
       } else if (ev.key === '0') {
         ev.preventDefault();
-        updateView((v) => ({ ...v, span: 110, shift: 0, yPan: 0, accX: 0 }));
+        resetToInitialWindow();
       } else if (ev.key === 'Escape') {
         ev.stopPropagation();
         props.onBlur();
@@ -585,6 +632,8 @@ export function KlineChart(props: KlineChartProps) {
     cursorBarIdx,
     dispBars.length,
     props.maskFuture,
+    maxBarIdx,
+    resetToInitialWindow,
     updateView,
   ]);
 
@@ -615,6 +664,38 @@ export function KlineChart(props: KlineChartProps) {
   };
 
   const handleMouseLeave = () => setHoverIdx(null);
+
+  // 主图左键二维拖拽平移（不依赖预先聚焦，横纵共用同一起点基准纯函数累计）
+  const handleMainMouseDown = (ev: React.MouseEvent<HTMLDivElement>) => {
+    if (ev.button !== 0 || !props.payload || props.shortcutsSuspended) return;
+    ev.preventDefault();
+    if (!props.focused) props.onFocus();
+    const el = mainBoxRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const startX = ev.clientX;
+    const startY = ev.clientY;
+    const startView = { shift: viewRef.current.shift, yPan: viewRef.current.yPan, accX: viewRef.current.accX };
+    const pxPerBar = (rect.width * 0.88 || width) / Math.max(1, e - s + 1);
+    const dragCtx = ctxWithMax;
+
+    const cleanupDrag = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (dragCleanupRef.current === cleanupDrag) dragCleanupRef.current = null;
+    };
+    const onMove = (me: MouseEvent) => {
+      const dXBars = -(me.clientX - startX) / pxPerBar;
+      const dYPan = -(me.clientY - startY) * 0.005;
+      updateView((v) => dragPanKline(v, startView, dXBars, dYPan, dragCtx));
+    };
+    const onUp = () => cleanupDrag();
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = cleanupDrag;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   // SVG 由字符串渲染，图例与子图标题操作通过事件委托处理
   const handleSvgAreaClick = (ev: React.MouseEvent<HTMLDivElement>) => {
@@ -711,17 +792,9 @@ export function KlineChart(props: KlineChartProps) {
             onPriceMode={(m) => updateView((v) => ({ ...v, priceMode: m }))}
             onToggleMain={(id) => updateView((v) => toggleMainId(v, id))}
             onParamMain={openParam}
-            onPanBars={(dBars) => updateView((v) => panKlineX(v, dBars))}
-            onZoom={(factor) =>
-              updateView((v) =>
-                zoomKline(v, factor, 0.5, {
-                  dayBarIdx: cursorBarIdx,
-                  totalBars: dispBars.length,
-                  maskFuture: props.maskFuture,
-                }),
-              )
-            }
-            onReset={() => updateView((v) => ({ ...v, span: 110, shift: 0, yPan: 0, accX: 0 }))}
+            onPanBars={(dBars) => updateView((v) => panKlineX(v, dBars, ctxWithMax))}
+            onZoom={(factor) => updateView((v) => zoomKline(v, factor, 0.5, ctxWithMax))}
+            onReset={resetToInitialWindow}
             onStageSize={(size) => updateView((v) => ({ ...v, stageSize: size }))}
           />
 
@@ -729,6 +802,7 @@ export function KlineChart(props: KlineChartProps) {
             <div
               ref={mainBoxRef}
               className="kline-main-box"
+              onMouseDown={handleMainMouseDown}
               onMouseMove={handleChartMouseMove}
               onMouseLeave={handleMouseLeave}
               style={{ width: '100%', height: 290, lineHeight: 0 }}
