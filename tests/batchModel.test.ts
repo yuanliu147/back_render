@@ -277,6 +277,90 @@ describe('computeBatchReturns 与极值', () => {
     expect(Math.abs(ex.maxLossPct! - (-5))).toBeLessThan(1e-9);
   });
 
+  it('停牌缺日不按位置错位读取未来收盘价 且 4 参 dates 与 3 参结果一致', () => {
+    const t = mkTrade({
+      code: '600001', buyDate: DATES[5], buyPrice: 100, sellDate: '2024-03-14', sellPrice: 110,
+    });
+    const base = mkBatch(1, 5, 9, '600001');
+    const batch: BatchModel = {
+      ...base,
+      buyIdx: 5,
+      buyDate: DATES[5],
+      batchEndIdx: 9,
+      batchEndDate: DATES[9],
+      legs: [{
+        ...base.legs[0],
+        trade: t,
+        legIndex: 0,
+        code: '600001',
+        buyDate: DATES[5],
+        sellDate: '2024-03-14',
+        buyIdx: 5,
+        sellIdx: 8,
+        legEndIdx: 8,
+      }],
+    };
+    expect(batch.buyIdx).toBe(5);
+    expect(batch.batchEndIdx).toBe(9);
+    expect(batch.legs[0].legEndIdx).toBe(8);
+    expect(batch.legs[0].sellIdx).toBe(8);
+
+    const stats = computeBatchReturns(batch, {}, {});
+    expect(stats.legs[0].weight).toBe(1);
+    expect(stats.legs[0].exitOrLastPrice).toBe(110);
+
+    // 03-13（DATES[7]）停牌缺 bar：d7 必须前向填充 03-12 的 90（f=0.9），绝不能拿到 03-14 的 130
+    const closesByCode: Record<string, Record<string, number | null>> = {
+      '600001': { [DATES[5]]: 100, [DATES[6]]: 90, [DATES[8]]: 130, [DATES[9]]: 130 },
+    };
+
+    const ex3 = computeBatchExtremes(batch, stats, closesByCode);
+    expect(ex3.maxGainPct).not.toBeNull();
+    expect(ex3.maxLossPct).not.toBeNull();
+    expect(Math.abs(ex3.maxGainPct! - 10)).toBeLessThan(1e-9);
+    expect(Math.abs(ex3.maxLossPct! - (-10))).toBeLessThan(1e-9);
+
+    const ex4 = computeBatchExtremes(batch, stats, closesByCode, DATES);
+    expect(ex4.maxGainPct).not.toBeNull();
+    expect(ex4.maxLossPct).not.toBeNull();
+    expect(Math.abs(ex4.maxGainPct! - 10)).toBeLessThan(1e-9);
+    expect(Math.abs(ex4.maxLossPct! - (-10))).toBeLessThan(1e-9);
+    expect(Math.abs(ex4.maxGainPct! - ex3.maxGainPct!)).toBeLessThan(1e-9);
+    expect(Math.abs(ex4.maxLossPct! - ex3.maxLossPct!)).toBeLessThan(1e-9);
+  });
+
+  it('收盘价尚未加载 closesByCode 为空时极值返回 null 不闪假数', () => {
+    const t = mkTrade({
+      code: '600001', buyDate: DATES[5], buyPrice: 100, sellDate: '2024-03-14', sellPrice: 110,
+    });
+    const base = mkBatch(1, 5, 9, '600001');
+    const batch: BatchModel = {
+      ...base,
+      buyIdx: 5,
+      buyDate: DATES[5],
+      batchEndIdx: 9,
+      batchEndDate: DATES[9],
+      legs: [{
+        ...base.legs[0],
+        trade: t,
+        legIndex: 0,
+        code: '600001',
+        buyDate: DATES[5],
+        sellDate: '2024-03-14',
+        buyIdx: 5,
+        sellIdx: 8,
+        legEndIdx: 8,
+      }],
+    };
+    const stats = computeBatchReturns(batch, {}, {});
+    const expected = { maxGainPct: null, maxLossPct: null };
+
+    expect(computeBatchExtremes(batch, stats, {})).toEqual(expected);
+    expect(computeBatchExtremes(batch, stats, {}, DATES)).toEqual(expected);
+    expect(computeBatchExtremes(batch, stats, { '600001': {} })).toEqual(expected);
+    expect(computeBatchExtremes(batch, stats, { '600001': {} }, DATES)).toEqual(expected);
+  });
+
   it('maxVisibleDate 取 mask 与 hidePostSell 两约束较早日期', () => {
     const baseLeg = mkBatch(1, 5, 7).legs[0];
     const focusLeg = { ...baseLeg, sellDate: '2024-03-13', sellIdx: 7, legEndIdx: 7 };

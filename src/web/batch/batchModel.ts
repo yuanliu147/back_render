@@ -220,29 +220,40 @@ export function computeBatchReturns(
   return { legs, batchRetPct, weightMode };
 }
 
-/** 逐日组合净值极值：卖出腿自卖出下标起锁定卖出价因子，其余腿按收盘价前向填充 */
+/** 逐日组合净值极值：卖出腿锁定卖出价因子，其余腿按 <= 当日最近非空收盘价前向填充 */
 export function computeBatchExtremes(
   batch: BatchModel,
   stats: BatchReturnStats,
   closesByCode: Record<string, Record<string, number | null>>,
+  dates?: string[],
 ): BatchExtremes {
   const dayCount = batch.batchEndIdx - batch.buyIdx + 1;
-  if (dayCount <= 0 || stats.legs.every((l) => l.weight === 0)) {
+  if (dayCount <= 0 || batch.buyIdx < 0) {
     return { maxGainPct: null, maxLossPct: null };
   }
 
-  const dateSet = new Set<string>();
-  for (const map of Object.values(closesByCode)) {
-    for (const k of Object.keys(map)) {
-      if (k >= batch.buyDate && k <= batch.batchEndDate) dateSet.add(k);
+  const useAxis = dates != null && dates.length > 0;
+  const days: { dayDate: string; d: number | null }[] = [];
+  if (useAxis) {
+    const end = Math.min(batch.batchEndIdx, dates.length - 1);
+    for (let d = batch.buyIdx; d <= end; d++) {
+      days.push({ dayDate: dates[d], d });
+    }
+  } else {
+    const dateSet = new Set<string>();
+    for (const map of Object.values(closesByCode)) {
+      for (const k of Object.keys(map)) {
+        if (k >= batch.buyDate && k <= batch.batchEndDate) dateSet.add(k);
+      }
+    }
+    for (const dayDate of [...dateSet].sort()) {
+      days.push({ dayDate, d: null });
     }
   }
-  const dayDates = [...dateSet].sort();
-  if (dayDates.length === 0) dayDates.push(batch.buyDate);
-  while (dayDates.length < dayCount) dayDates.push(dayDates[dayDates.length - 1]);
+  if (days.length === 0) return { maxGainPct: null, maxLossPct: null };
 
   const sortedCloses = new Map<string, { date: string; close: number }[]>();
-  const closeAtOrBefore = (code: string, dayDate: string, fallback: number): number => {
+  const closeEntriesFor = (code: string): { date: string; close: number }[] => {
     let arr = sortedCloses.get(code);
     if (!arr) {
       arr = [];
@@ -253,6 +264,19 @@ export function computeBatchExtremes(
       arr.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
       sortedCloses.set(code, arr);
     }
+    return arr;
+  };
+
+  // 行情尚未加载（所有可计价腿连一个有效收盘价都没有）时不编造极值
+  const hasPricedClose = stats.legs.some((info, k) => {
+    if (!info || info.weight <= 0) return false;
+    const leg = batch.legs[k];
+    return leg ? closeEntriesFor(leg.code).length > 0 : false;
+  });
+  if (!hasPricedClose) return { maxGainPct: null, maxLossPct: null };
+
+  const closeAtOrBefore = (code: string, dayDate: string, fallback: number): number => {
+    const arr = closeEntriesFor(code);
     let lo = 0;
     let hi = arr.length - 1;
     let ans = -1;
@@ -270,21 +294,19 @@ export function computeBatchExtremes(
 
   let maxBnav = -Infinity;
   let minBnav = Infinity;
-  for (let j = 0; j < dayCount; j++) {
-    const d = batch.buyIdx + j;
-    const dayDate = dayDates[j];
+  for (const { dayDate, d } of days) {
     let bnav = 0;
     for (let k = 0; k < batch.legs.length; k++) {
       const info = stats.legs[k];
       if (!info) continue;
       const w = info.weight;
       const entry = info.entryPrice;
-      if (w === 0 || entry == null || entry <= 0) {
-        bnav += w;
-        continue;
-      }
+      if (w === 0 || entry == null || entry <= 0) continue;
       const leg = batch.legs[k];
-      const f = leg.sellDate != null && leg.sellIdx != null && d >= leg.sellIdx && info.exitOrLastPrice != null
+      const locked = useAxis
+        ? leg.sellDate != null && leg.sellIdx != null && d != null && d >= leg.sellIdx
+        : leg.sellDate != null && dayDate >= leg.sellDate;
+      const f = locked && info.exitOrLastPrice != null
         ? info.exitOrLastPrice / entry
         : closeAtOrBefore(leg.code, dayDate, entry) / entry;
       bnav += w * f;
