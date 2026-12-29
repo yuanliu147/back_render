@@ -4,6 +4,8 @@ import { findBatchesCoveringDay } from './batchModel';
 import type { BatchModel, BatchMaskView, BatchReturnStats } from './types';
 import {
   BATCH_TRACK_PAD_L,
+  MAX_SOLID_DAYS,
+  MAX_SUB_BARS,
   computeBatchTrackGeometry,
   computeBrushRect,
   renderBatchMiniSvg,
@@ -63,12 +65,16 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
     hint,
   } = props;
 
-  const [pxPerDay, setPxPerDay] = useState(36);
+  const [pxPerDay, setPxPerDay] = useState(22);
   const [overlapState, setOverlapState] = useState<OverlapState | null>(null);
-  useOverlayCounter(expanded && overlapState !== null);
+  const [moreLegsBi, setMoreLegsBi] = useState<number | null>(null);
+  useOverlayCounter(expanded && (overlapState !== null || moreLegsBi !== null));
 
   useEffect(() => {
-    if (!expanded) setOverlapState(null);
+    if (!expanded) {
+      setOverlapState(null);
+      setMoreLegsBi(null);
+    }
   }, [expanded]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -125,22 +131,35 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
     };
   }, []);
 
-  // 选中块不在视口内时滚入居中；已完全可见则不动 scrollLeft
+  // 选中块不在视口内时滚入（横向居中、纵向最小滚动可见）；已完全可见则不动 scrollLeft
   useEffect(() => {
     if (!expanded) return;
     const vp = scrollRef.current;
     if (!vp || vp.clientWidth <= 0) return;
     const b = batches[selectedBatchIdx];
     if (!b) return;
+    const solidEndIdx = Math.min(b.batchEndIdx, b.buyIdx + MAX_SOLID_DAYS - 1);
     const x1 = BATCH_TRACK_PAD_L + b.buyIdx * pxPerDay + 2.5;
-    const x2 = BATCH_TRACK_PAD_L + (b.batchEndIdx + 1) * pxPerDay - 2.5;
+    const x2 = BATCH_TRACK_PAD_L + (solidEndIdx + 1) * pxPerDay - 2.5;
     if (x1 < vp.scrollLeft || x2 > vp.scrollLeft + vp.clientWidth) {
       const maxSL = Math.max(0, trackW - vp.clientWidth);
       const target = x1 - (vp.clientWidth - (x2 - x1)) / 2;
       vp.scrollLeft = Math.max(0, Math.min(maxSL, target));
       syncBrush();
     }
-  }, [expanded, selectedBatchIdx, pxPerDay, batches, trackW, syncBrush]);
+    if (vp.clientHeight > 0) {
+      const geom = computeBatchTrackGeometry(dates.length, batches, pxPerDay);
+      const lane = geom.laneOf[selectedBatchIdx] ?? 0;
+      const blockTop = 18 + lane * 62;
+      const blockBottom = blockTop + geom.blockH;
+      const maxST = Math.max(0, geom.height - vp.clientHeight);
+      if (blockTop < vp.scrollTop) {
+        vp.scrollTop = Math.max(0, Math.min(maxST, blockTop - 4));
+      } else if (blockBottom > vp.scrollTop + vp.clientHeight) {
+        vp.scrollTop = Math.max(0, Math.min(maxST, blockBottom - vp.clientHeight + 4));
+      }
+    }
+  }, [expanded, selectedBatchIdx, pxPerDay, batches, dates.length, trackW, syncBrush]);
 
   const scrollByStep = (dir: -1 | 1) => {
     const vp = scrollRef.current;
@@ -201,12 +220,23 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
     if (!t || typeof t.closest !== 'function') return;
     const host = ev.currentTarget;
 
+    const moreEl = t.closest('[data-more-legs]');
+    if (moreEl && host.contains(moreEl)) {
+      const mbi = Number(moreEl.getAttribute('data-more-legs'));
+      if (Number.isFinite(mbi)) {
+        setOverlapState(null);
+        setMoreLegsBi((prev) => (prev === mbi ? null : mbi));
+      }
+      return;
+    }
+
     const legEl = t.closest('[data-leg]');
     if (legEl && host.contains(legEl)) {
       const parts = (legEl.getAttribute('data-leg') ?? '').split(':');
       const bi = Number(parts[0]);
       const li = Number(parts[1]);
       if (Number.isFinite(bi) && Number.isFinite(li)) {
+        setMoreLegsBi(null);
         onSelectTarget(bi, li, true);
       }
       return;
@@ -215,7 +245,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
     const blkEl = t.closest('[data-bi]');
     if (blkEl && host.contains(blkEl)) {
       const bi = Number(blkEl.getAttribute('data-bi'));
-      if (Number.isFinite(bi)) onSelectTarget(bi, 0);
+      if (Number.isFinite(bi)) {
+        setMoreLegsBi(null);
+        onSelectTarget(bi, 0);
+      }
       return;
     }
 
@@ -226,11 +259,14 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
       const { covering } = findBatchesCoveringDay(batches, dayIdx);
       if (covering.length === 0) {
         setOverlapState(null);
+        setMoreLegsBi(null);
         onCalendarMiss?.(dayIdx);
       } else if (covering.length === 1) {
         setOverlapState(null);
+        setMoreLegsBi(null);
         onSelectTarget(covering[0], 0);
       } else {
+        setMoreLegsBi(null);
         setOverlapState({ dayIdx, cands: covering });
       }
     }
@@ -271,6 +307,85 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
   const nextDisabled = batches.length === 0 || selectedBatchIdx >= batches.length - 1;
   const selBatch = batches[selectedBatchIdx];
   const posText = `第 ${selectedBatchIdx + 1} / ${batches.length} 批${selBatch ? ` · ${selBatch.buyDate.slice(5)} 建仓` : ''}`;
+
+  const moreBatch = moreLegsBi !== null ? batches[moreLegsBi] : undefined;
+  const moreItem = moreLegsBi !== null ? maskView.items[moreLegsBi] : undefined;
+  const moreRestSubs =
+    moreBatch && moreItem && moreItem.showLegs && moreItem.showBatchRet
+      ? moreItem.subBars.slice(MAX_SUB_BARS)
+      : [];
+  const morePopup =
+    moreBatch && moreLegsBi !== null && moreItem && moreItem.showLegs && moreItem.showBatchRet && moreRestSubs.length > 0 ? (
+      <div
+        data-testid="batch-more-legs-pop"
+        style={{
+          position: 'absolute',
+          right: 16,
+          top: 42,
+          zIndex: 30,
+          minWidth: 240,
+          background: '#1a2540',
+          border: '1px solid #38bdf8',
+          borderRadius: 6,
+          padding: '8px 10px',
+          boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <span style={{ fontSize: 12, color: '#8fa1bd' }}>
+            {`第 ${moreBatch.no} 批 · 其余 ${moreRestSubs.length} 条腿`}
+          </span>
+          <Button
+            size="small"
+            type="text"
+            data-testid="batch-more-legs-close"
+            onClick={() => setMoreLegsBi(null)}
+          >
+            关闭
+          </Button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
+          {moreRestSubs.map((sb) => {
+            const leg = moreBatch.legs.find((l) => l.legIndex === sb.legIndex);
+            const stLeg =
+              returns[moreBatch.id]?.legs.find((l) => l.legIndex === sb.legIndex) ??
+              returns[moreBatch.id]?.legs[sb.legIndex];
+            const retPct = stLeg?.legRetPct;
+            const pctText =
+              retPct != null && Number.isFinite(retPct)
+                ? `${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%`
+                : leg?.sellDate == null
+                  ? '持有中'
+                  : '--';
+            return (
+              <button
+                key={sb.legIndex}
+                type="button"
+                data-testid="batch-more-legs-item"
+                data-leg-index={sb.legIndex}
+                onClick={() => {
+                  const targetBi = moreLegsBi;
+                  setMoreLegsBi(null);
+                  onSelectTarget(targetBi, sb.legIndex, true);
+                }}
+                style={{
+                  textAlign: 'left',
+                  background: '#131c2e',
+                  color: '#e5ecf6',
+                  border: '1px solid #334155',
+                  borderRadius: 4,
+                  padding: '4px 8px',
+                  fontSize: 12,
+                  cursor: 'pointer',
+                }}
+              >
+                {`${leg?.name || leg?.code || ''} ${leg?.code ?? ''} · ${pctText}`}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    ) : null;
 
   const navButtons = (
     <>
@@ -324,12 +439,25 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             <Button size="small" data-testid="batch-zoom-in" onClick={() => setPxPerDay((p) => Math.min(76, p + 6))}>
               ＋加宽
             </Button>
+            <Checkbox
+              checked={maskFuture}
+              onChange={(e) => onMaskFutureChange(e.target.checked)}
+            >
+              遮罩未来走势
+            </Checkbox>
+            <span style={{ fontSize: 11, color: '#8fa1bd' }}>点色块选批次 · 点子条看个股 · 点顶部日期底尺定位</span>
+            {hint ? (
+              <span data-testid="batch-timeline-hint" style={{ color: '#38bdf8', fontSize: 11 }}>
+                {hint}
+              </span>
+            ) : null}
             <Button
               size="small"
               data-testid="batch-collapse"
               style={{ marginLeft: 'auto' }}
               onClick={() => {
                 setOverlapState(null);
+                setMoreLegsBi(null);
                 onExpandedChange(false);
               }}
             >
@@ -362,31 +490,6 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             style={{ width: '100%', marginTop: 4, lineHeight: 0, cursor: 'pointer', userSelect: 'none' }}
             dangerouslySetInnerHTML={{ __html: miniSvg }}
           />
-
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 12,
-              marginTop: 6,
-              fontSize: 12,
-              color: '#8fa1bd',
-            }}
-          >
-            <Checkbox
-              checked={maskFuture}
-              onChange={(e) => onMaskFutureChange(e.target.checked)}
-            >
-              遮罩未来走势
-            </Checkbox>
-            <span style={{ fontSize: 11 }}>点色块选批次 · 点子条看个股 · 点顶部日期底尺定位</span>
-            {hint ? (
-              <span data-testid="batch-timeline-hint" style={{ color: '#38bdf8', fontSize: 11 }}>
-                {hint}
-              </span>
-            ) : null}
-          </div>
 
           {overlapState ? (
             <div
@@ -455,6 +558,8 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
               </div>
             </div>
           ) : null}
+
+          {morePopup}
         </div>
       ) : (
         <div

@@ -8,10 +8,12 @@ import type {
 
 export const BATCH_TRACK_PAD_L = 16;
 export const BATCH_TRACK_PAD_R = 30;
+export const MAX_SUB_BARS = 4;
+export const MAX_SOLID_DAYS = 45;
 
-const LANE_TOP = 22;
-const LANE_PITCH = 72;
-const BLOCK_H = 64;
+const LANE_TOP = 18;
+const LANE_PITCH = 62;
+const BLOCK_H = 56;
 
 const BG = '#0b1220';
 const CARD = '#131c2e';
@@ -38,9 +40,23 @@ function f2(n: number): string {
   return String(Math.round(n * 100) / 100);
 }
 
-function blockX(b: BatchModel, pxPerDay: number): { x1: number; x2: number; w: number } {
+/** 粗略估算 SVG 文本像素宽（中文/全角按字号，ASCII 按 0.6 倍字号），用于窄块防叠字判断 */
+function estTextW(s: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of s) {
+    w += (ch.codePointAt(0) ?? 0) > 255 ? fontSize : fontSize * 0.6;
+  }
+  return w;
+}
+
+function blockX(
+  b: BatchModel,
+  pxPerDay: number,
+  endIdxOverride?: number,
+): { x1: number; x2: number; w: number } {
+  const endIdx = endIdxOverride ?? b.batchEndIdx;
   const x1 = BATCH_TRACK_PAD_L + b.buyIdx * pxPerDay + 2.5;
-  const x2 = BATCH_TRACK_PAD_L + (b.batchEndIdx + 1) * pxPerDay - 2.5;
+  const x2 = BATCH_TRACK_PAD_L + (endIdx + 1) * pxPerDay - 2.5;
   return { x1, x2, w: Math.max(4, x2 - x1) };
 }
 
@@ -93,7 +109,7 @@ export function computeBatchTrackGeometry(
   const laneCount = Math.max(1, laneMaxEnd.length);
   return {
     trackW,
-    height: LANE_TOP + laneCount * LANE_PITCH + 20,
+    height: LANE_TOP + laneCount * LANE_PITCH + 14,
     laneOf,
     laneCount,
     blockH: BLOCK_H,
@@ -109,9 +125,19 @@ function renderBlock(
   pxPerDay: number,
   selected: boolean,
   selectedLegIndex: number,
+  fIdx: number,
 ): string {
-  const { x1, w } = blockX(b, pxPerDay);
   const y = LANE_TOP + lane * LANE_PITCH;
+  const isB = item.category === 'B' || !item.showBatchRet;
+  // B 类绘制右端最多到观察线 F，绝不越过盲测前沿泄露未来持有跨度
+  const drawEndIdx = isB ? Math.min(b.batchEndIdx, fIdx) : b.batchEndIdx;
+  const solidEndIdx = Math.min(drawEndIdx, b.buyIdx + MAX_SOLID_DAYS - 1);
+  const { x1, w } = blockX(b, pxPerDay, solidEndIdx);
+  const tailX2 = BATCH_TRACK_PAD_L + (drawEndIdx + 1) * pxPerDay - 2.5;
+  const tailLine =
+    drawEndIdx > solidEndIdx
+      ? `<line class="batch-blk-tail" x1="${f2(x1 + w)}" y1="${f2(y + BLOCK_H - 6)}" x2="${f2(tailX2)}" y2="${f2(y + BLOCK_H - 6)}" stroke="#64748b" stroke-width="2" stroke-dasharray="4 3" opacity="0.7" pointer-events="none"/>`
+      : '';
   const selStroke = `stroke="${selected ? ACCENT : A_STROKE}" stroke-width="${selected ? 2.2 : 1}"`;
   const open = `<g class="batch-blk" data-bi="${bi}" data-selected="${selected ? 'true' : 'false'}" style="cursor:pointer">`;
 
@@ -119,21 +145,20 @@ function renderBlock(
     sb: BatchMaskItem['subBars'][number],
     si: number,
     fill: string,
-    labelHtml: string,
   ): string => {
+    const endIdx = Math.min(sb.subEndIdx, solidEndIdx);
     const bx1 = BATCH_TRACK_PAD_L + sb.subStartIdx * pxPerDay + 2.5;
-    const bx2 = BATCH_TRACK_PAD_L + (sb.subEndIdx + 1) * pxPerDay - 2.5;
+    const bx2 = BATCH_TRACK_PAD_L + (endIdx + 1) * pxPerDay - 2.5;
     const barW = Math.max(3, bx2 - bx1);
-    const barY = y + 35 + si * 13;
+    const barY = y + 20 + si * 8.5;
     const legSel = selected && sb.legIndex === selectedLegIndex;
     const strokeAttrs = legSel
       ? ` stroke="${TEXT}" stroke-width="1.2"`
       : ' stroke="none" stroke-width="0"';
     return (
-      `<g class="batch-sub-item" data-leg="${bi}:${sb.legIndex}" data-sub-start="${sb.subStartIdx}" data-sub-end="${sb.subEndIdx}" style="cursor:pointer">` +
-      `<rect class="batch-sub-bar" data-leg="${bi}:${sb.legIndex}" data-sub-end="${sb.subEndIdx}" data-sub-start="${sb.subStartIdx}" ` +
-      `x="${f2(bx1)}" y="${barY}" width="${f2(barW)}" height="11" rx="2" fill="${fill}"${strokeAttrs}/>` +
-      labelHtml +
+      `<g class="batch-sub-item" data-leg="${bi}:${sb.legIndex}" data-sub-start="${sb.subStartIdx}" data-sub-end="${endIdx}" style="cursor:pointer">` +
+      `<rect class="batch-sub-bar" data-leg="${bi}:${sb.legIndex}" data-sub-end="${endIdx}" data-sub-start="${sb.subStartIdx}" ` +
+      `x="${f2(bx1)}" y="${f2(barY)}" width="${f2(barW)}" height="7" rx="1.5" fill="${fill}"${strokeAttrs}/>` +
       `</g>`
     );
   };
@@ -143,31 +168,32 @@ function renderBlock(
       open +
       `<title>观察日之后建仓的批次（盲测遮罩中）</title>` +
       `<rect class="batch-blk-rect" x="${f2(x1)}" y="${y}" width="${f2(w)}" height="${BLOCK_H}" rx="5" fill="${A_FILL}" ${selStroke}/>` +
+      tailLine +
       (w >= 52
-        ? `<text x="${f2(x1 + 6)}" y="${y + 16}" font-size="11" fill="${MUTED}" pointer-events="none">第 ${b.no} 批</text>`
+        ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" fill="${MUTED}" pointer-events="none">第 ${b.no} 批</text>`
         : '') +
-      `<text class="batch-blk-muted" x="${f2(x1 + 6)}" y="${y + 34}" font-size="11" fill="${MUTED}" pointer-events="none">未揭示</text>` +
+      `<text class="batch-blk-muted" x="${f2(x1 + 6)}" y="${y + 32}" font-size="11" fill="${MUTED}" pointer-events="none">未揭示</text>` +
       `</g>`
     );
   }
 
   if (item.category === 'B' || !item.showBatchRet) {
     const titleTxt = `第 ${b.no} 批 · ${b.buyDate} 建仓 · 截至观察日尚未全部平仓（后续卖出信息已遮蔽）`;
+    const batchTitle = `第 ${b.no} 批`;
+    const holdingTxt = '持有中…';
     let bars = '';
-    item.subBars.slice(0, 2).forEach((sb, si) => {
-      bars += subBar(sb, si, 'rgba(56,189,248,0.45)', '');
+    item.subBars.slice(0, MAX_SUB_BARS).forEach((sb, si) => {
+      bars += subBar(sb, si, 'rgba(56,189,248,0.45)');
     });
     return (
       open +
       `<title>${esc(titleTxt)}</title>` +
       `<rect class="batch-blk-rect" x="${f2(x1)}" y="${y}" width="${f2(w)}" height="${BLOCK_H}" rx="5" fill="${B_FILL}" ${selStroke}/>` +
-      (w >= 36
-        ? `<text x="${f2(x1 + 6)}" y="${y + 16}" font-size="11" font-weight="600" fill="${TEXT}" pointer-events="none">第 ${b.no} 批</text>`
+      tailLine +
+      (estTextW(batchTitle, 11) + estTextW(holdingTxt, 11) + 14 <= w
+        ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" font-weight="600" fill="${TEXT}" pointer-events="none">${batchTitle}</text>`
         : '') +
-      `<text class="batch-blk-muted" x="${f2(x1 + 6)}" y="${y + 29}" font-size="10" fill="${MUTED}" pointer-events="none">持有中…</text>` +
-      (b.legs.length > 2
-        ? `<text x="${f2(x1 + w - 5)}" y="${y + 29}" text-anchor="end" font-size="10" fill="${MUTED}" pointer-events="none">+${b.legs.length - 2}</text>`
-        : '') +
+      `<text class="batch-blk-muted" x="${f2(x1 + w - 5)}" y="${y + 15}" text-anchor="end" font-size="11" fill="${MUTED}" pointer-events="none">${holdingTxt}</text>` +
       bars +
       `</g>`
     );
@@ -181,7 +207,7 @@ function renderBlock(
   const titleLines: string[] = [
     `第 ${b.no} 批 · ${b.buyDate} 建仓 · 批次收益 ${retTxt}`,
   ];
-  item.subBars.slice(0, 2).forEach((sb) => {
+  item.subBars.forEach((sb) => {
     const leg = b.legs.find((l) => l.legIndex === sb.legIndex);
     if (!leg) return;
     const info = legInfoOf(st, sb.legIndex);
@@ -193,9 +219,29 @@ function renderBlock(
     }
   });
 
+  const moreCount = item.subBars.length > MAX_SUB_BARS ? item.subBars.length - MAX_SUB_BARS : 0;
+  const moreTxt = moreCount > 0 ? `+${moreCount}` : '';
+  const retW = estTextW(retTxt, 11);
+  const moreW = moreCount > 0 ? estTextW(moreTxt, 10) : 0;
+  const rightGroupW = retW + (moreCount > 0 ? moreW + 10 : 0);
+  const batchTitle = `第 ${b.no} 批`;
+  const showTitle = estTextW(batchTitle, 11) + rightGroupW + 14 <= w;
+
+  const retRightX = x1 + w - 5;
+  let moreBadge = '';
+  if (moreCount > 0) {
+    const moreTextRightX = retRightX - retW - 8;
+    const hitX = moreTextRightX - moreW - 4;
+    const hitW = moreW + 8;
+    moreBadge =
+      `<g class="batch-more-legs" data-more-legs="${bi}" style="cursor:pointer">` +
+      `<rect x="${f2(hitX)}" y="${y + 3}" width="${f2(hitW)}" height="16" fill="transparent" pointer-events="all"/>` +
+      `<text x="${f2(moreTextRightX)}" y="${y + 15}" text-anchor="end" font-size="10" fill="${ACCENT}" pointer-events="none">${moreTxt}</text>` +
+      `</g>`;
+  }
+
   let bars = '';
-  item.subBars.slice(0, 2).forEach((sb, si) => {
-    const leg = b.legs.find((l) => l.legIndex === sb.legIndex);
+  item.subBars.slice(0, MAX_SUB_BARS).forEach((sb, si) => {
     const info = legInfoOf(st, sb.legIndex);
     const isReal = sb.tone === 'real';
     const fill = !isReal
@@ -203,32 +249,19 @@ function renderBlock(
       : info?.legRetPct != null
         ? (info.legRetPct >= 0 ? UP : DOWN)
         : ACCENT;
-    let label = '';
-    if (isReal) {
-      const bx1 = BATCH_TRACK_PAD_L + sb.subStartIdx * pxPerDay + 2.5;
-      const bx2 = BATCH_TRACK_PAD_L + (sb.subEndIdx + 1) * pxPerDay - 2.5;
-      const barW = Math.max(3, bx2 - bx1);
-      if (barW > 75) {
-        const shortName = (leg?.name || leg?.code || '').slice(0, 2);
-        const pct = fmtSignedPct(info?.legRetPct);
-        const candidate = pct ? `${shortName} ${pct}` : shortName;
-        label = `<text class="batch-sub-label" x="${f2(bx1 + 4)}" y="${y + 35 + si * 13 + 9}" font-size="9" font-weight="600" fill="${BG}" pointer-events="none">${esc(candidate)}</text>`;
-      }
-    }
-    bars += subBar(sb, si, fill, label);
+    bars += subBar(sb, si, fill);
   });
 
   return (
     open +
     `<title>${esc(titleLines.join('\n'))}</title>` +
     `<rect class="batch-blk-rect" x="${f2(x1)}" y="${y}" width="${f2(w)}" height="${BLOCK_H}" rx="5" fill="${CARD}" ${selStroke}/>` +
-    (w >= 56
-      ? `<text x="${f2(x1 + 6)}" y="${y + 16}" font-size="11" font-weight="600" fill="${TEXT}" pointer-events="none">第 ${b.no} 批</text>`
+    tailLine +
+    (showTitle
+      ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" font-weight="600" fill="${TEXT}" pointer-events="none">${batchTitle}</text>`
       : '') +
-    `<text class="batch-blk-ret" x="${f2(x1 + w - 5)}" y="${y + 16}" text-anchor="end" font-size="11" font-weight="600" fill="${retColor}" pointer-events="none">${esc(retTxt)}</text>` +
-    (b.legs.length > 2
-      ? `<text x="${f2(x1 + w - 5)}" y="${y + 29}" text-anchor="end" font-size="10" fill="${MUTED}" pointer-events="none">+${b.legs.length - 2}</text>`
-      : '') +
+    `<text class="batch-blk-ret" x="${f2(retRightX)}" y="${y + 15}" text-anchor="end" font-size="11" font-weight="600" fill="${retColor}" pointer-events="none">${esc(retTxt)}</text>` +
+    moreBadge +
     bars +
     `</g>`
   );
@@ -302,6 +335,7 @@ export function renderBatchTrackSvg(args: {
         pxPerDay,
         bi === selectedBatchIdx,
         selectedLegIndex,
+        maskView.FIdx,
       ),
     );
   }

@@ -172,9 +172,9 @@ describe('computeBatchTrackGeometry', () => {
     expect(BATCH_TRACK_PAD_L).toBe(16);
     expect(BATCH_TRACK_PAD_R).toBe(30);
     expect(g.trackW).toBe(446);
-    expect(g.blockH).toBe(64);
+    expect(g.blockH).toBe(56);
     expect(g.laneCount).toBeGreaterThanOrEqual(2);
-    expect(g.height).toBe(22 + g.laneCount * 72 + 20);
+    expect(g.height).toBe(18 + g.laneCount * 62 + 14);
     expect(g.laneOf).toHaveLength(BATCHES.length);
     // B1(0..4) 与 B2(2..9) 区间重叠，必须不同泳道
     expect(g.laneOf[0]).not.toBe(g.laneOf[1]);
