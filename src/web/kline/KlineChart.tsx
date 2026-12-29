@@ -316,6 +316,13 @@ export function KlineChart(props: KlineChartProps) {
   const identRef = useRef({ instanceKey: props.instanceKey, isBoard: props.isBoard });
   const lastInitTokenRef = useRef<string | number | null>(null);
   const dragCleanupRef = useRef<(() => void) | null>(null);
+  const [, setSvgGateTick] = useState(0);
+  const mainSvgGateRef = useRef<{
+    locked: boolean;
+    frozenSvg: string;
+    lastRendered: string;
+    unlockTimer: ReturnType<typeof setTimeout> | null;
+  }>({ locked: false, frozenSvg: '', lastRendered: '', unlockTimer: null });
 
   const updateView = useCallback(
     (updater: (s: KlineViewState) => KlineViewState) => {
@@ -340,8 +347,14 @@ export function KlineChart(props: KlineChartProps) {
     }
   }, [props.instanceKey, props.isBoard, props.hasBoardScore]);
 
-  // 组件卸载时兜底移除未完成的拖拽 window 监听
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  // 组件卸载时兜底移除未完成的拖拽 window 监听并清理延迟解锁定时器
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+    const gate = mainSvgGateRef.current;
+    if (gate.unlockTimer != null) clearTimeout(gate.unlockTimer);
+    gate.unlockTimer = null;
+    gate.locked = false;
+  }, []);
 
   // 同步会话缓存与 localStorage 偏好
   useEffect(() => {
@@ -505,6 +518,10 @@ export function KlineChart(props: KlineChartProps) {
     });
   }, [props.payload, width, s, e, readIdx, cursorBarIdx, view, overlays, dispBars, mainSpecs, props.intervalBands]);
 
+  // 单击窗口（按下累计位移 <=4px）内冻结 innerHTML 字符串，避免同步聚焦/悬停提交重建 <svg> 吞掉 click 或误触 blur
+  if (!mainSvgGateRef.current.locked) mainSvgGateRef.current.lastRendered = mainSvg;
+  const gatedMainSvg = mainSvgGateRef.current.locked ? mainSvgGateRef.current.frozenSvg : mainSvg;
+
   const subStage = useMemo<{ svg: string; height: number }>(() => {
     if (!props.payload) return { svg: '', height: STAGE_H[view.stageSize] ?? STAGE_H.normal };
     return renderSubStageSvg({
@@ -643,7 +660,10 @@ export function KlineChart(props: KlineChartProps) {
     const onDocDown = (ev: MouseEvent) => {
       const target = ev.target as Element | null;
       if (!target || typeof target.closest !== 'function') return;
-      if (cardRef.current?.contains(target)) return;
+      if (cardRef.current) {
+        const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+        if (cardRef.current.contains(target) || path.includes(cardRef.current)) return;
+      }
       if (target.closest('.ant-modal') || target.closest('.ant-select-dropdown')) return;
       props.onBlur();
     };
@@ -669,9 +689,19 @@ export function KlineChart(props: KlineChartProps) {
   const handleMainMouseDown = (ev: React.MouseEvent<HTMLDivElement>) => {
     if (ev.button !== 0 || !props.payload || props.shortcutsSuspended) return;
     ev.preventDefault();
-    if (!props.focused) props.onFocus();
     const el = mainBoxRef.current;
     if (!el) return;
+
+    // 先锁 gate 再同步 onFocus，保证 onFocus 引发的同步渲染仍沿用当前 DOM 中的 SVG 字符串
+    const gate = mainSvgGateRef.current;
+    if (gate.unlockTimer != null) {
+      clearTimeout(gate.unlockTimer);
+      gate.unlockTimer = null;
+    }
+    gate.locked = true;
+    gate.frozenSvg = gate.lastRendered;
+
+    if (!props.focused) props.onFocus();
     const rect = el.getBoundingClientRect();
     const startX = ev.clientX;
     const startY = ev.clientY;
@@ -679,17 +709,35 @@ export function KlineChart(props: KlineChartProps) {
     const pxPerBar = (rect.width * 0.88 || width) / Math.max(1, e - s + 1);
     const dragCtx = ctxWithMax;
 
+    const scheduleUnlock = () => {
+      const g = mainSvgGateRef.current;
+      if (g.unlockTimer != null) clearTimeout(g.unlockTimer);
+      // 等紧随 mouseup 的原生 click 完整派发完后再解冻刷新，避免替换节点吞 click
+      g.unlockTimer = setTimeout(() => {
+        g.unlockTimer = null;
+        if (!g.locked) return;
+        g.locked = false;
+        setSvgGateTick((t) => t + 1);
+      }, 0);
+    };
     const cleanupDrag = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       if (dragCleanupRef.current === cleanupDrag) dragCleanupRef.current = null;
     };
     const onMove = (me: MouseEvent) => {
+      const g = mainSvgGateRef.current;
+      if (g.locked && Math.hypot(me.clientX - startX, me.clientY - startY) > 4) {
+        g.locked = false;
+      }
       const dXBars = -(me.clientX - startX) / pxPerBar;
       const dYPan = -(me.clientY - startY) * 0.005;
       updateView((v) => dragPanKline(v, startView, dXBars, dYPan, dragCtx));
     };
-    const onUp = () => cleanupDrag();
+    const onUp = () => {
+      scheduleUnlock();
+      cleanupDrag();
+    };
 
     dragCleanupRef.current?.();
     dragCleanupRef.current = cleanupDrag;
@@ -806,7 +854,7 @@ export function KlineChart(props: KlineChartProps) {
               onMouseMove={handleChartMouseMove}
               onMouseLeave={handleMouseLeave}
               style={{ width: '100%', height: 290, lineHeight: 0 }}
-              dangerouslySetInnerHTML={{ __html: mainSvg }}
+              dangerouslySetInnerHTML={{ __html: gatedMainSvg }}
             />
 
             <SubTabBar
