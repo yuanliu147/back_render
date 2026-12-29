@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   E2E_HOME,
+  PRESET_DAY_MODE_SCRIPT,
   ensureFixtures,
   jumpToDate,
   openReportPage,
@@ -370,6 +371,7 @@ test.describe.serial('离线一致性与弹窗/因子综合验收（spec #10 后
         if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
       });
 
+      await fp.addInitScript(PRESET_DAY_MODE_SCRIPT);
       await fp.goto(pathToFileURL(fullInfo.indexHtmlPath).href);
       await expect(fp.getByTestId('stock-kline-card')).toBeVisible({ timeout: 20_000 });
       await waitForKlineRendered(fp, 'stock-kline-card');
@@ -502,6 +504,7 @@ test.describe.serial('离线一致性与弹窗/因子综合验收（spec #10 后
       );
       lp.on('request', (req) => allRequests.push(req.url()));
 
+      await lp.addInitScript(PRESET_DAY_MODE_SCRIPT);
       await lp.goto(pathToFileURL(liteInfo.indexHtmlPath).href);
       await expect(lp.getByTestId('stock-kline-card')).toBeVisible({ timeout: 20_000 });
       await waitForKlineRendered(lp, 'stock-kline-card');

@@ -13,6 +13,8 @@ import { ensureBuilt } from './helpers/ensureBuilt';
 const BAOSTOCK_DB = '/Users/admin/WorkSpace/baostock_data/data/baostock.db';
 const CHROME_PATH =
   process.env.BACK_RENDER_CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const PRESET_DAY_MODE_SCRIPT =
+  "try { if (!window.localStorage.getItem('br:viewMode:v1')) window.localStorage.setItem('br:viewMode:v1', 'date'); } catch {}";
 
 let tmpRoot = '';
 let browser: Browser | null = null;
@@ -144,6 +146,7 @@ describe('离线目录 file:// 直开无头 Chrome 实测（全程无本地 HTTP
     const { pageErrors, consoleErrors, failedRequests } = attachCollectors(page);
 
     try {
+      await page.addInitScript(PRESET_DAY_MODE_SCRIPT);
       await page.goto(pathToFileURL(fullIndexHtmlPath).href, { waitUntil: 'load' });
       await page.waitForSelector('[data-testid="stock-kline-card"]', { timeout: 15_000 });
       await page.waitForFunction(
@@ -277,6 +280,7 @@ describe('离线目录 file:// 直开无头 Chrome 实测（全程无本地 HTTP
     const { pageErrors, failedRequests } = attachCollectors(page);
 
     try {
+      await page.addInitScript(PRESET_DAY_MODE_SCRIPT);
       await page.goto(pathToFileURL(liteIndexHtmlPath).href, { waitUntil: 'load' });
       await page.waitForSelector('[data-testid="stock-kline-card"]', { timeout: 15_000 });
       await page.waitForSelector('[data-testid="stock-kline-card"] svg.kline-main-svg', { timeout: 15_000 });

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test, expect, type Page } from '@playwright/test';
 import {
+  PRESET_DAY_MODE_SCRIPT,
   binPath,
   ensureFixtures,
   makeIsolatedHome,
@@ -37,6 +38,7 @@ function runPython(
 }
 
 async function assertPageRendersReport(page: Page, url: string): Promise<void> {
+  await page.addInitScript(PRESET_DAY_MODE_SCRIPT);
   await page.goto(url);
   await page.waitForSelector('[data-testid="stock-kline-card"]', { timeout: 20_000 });
   await expect(page.locator('.br-title').first()).toContainText('两层策略演示');

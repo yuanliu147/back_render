@@ -155,8 +155,27 @@ export async function serverBaseUrl(envOverride?: NodeJS.ProcessEnv): Promise<st
   throw new Error(`隔离服务健康检查未通过: ${origin}`);
 }
 
-export async function openReportPage(page: Page, runId: string): Promise<void> {
+export const PRESET_DAY_MODE_SCRIPT =
+  "try { if (!window.localStorage.getItem('br:viewMode:v1')) window.localStorage.setItem('br:viewMode:v1', 'date'); } catch {}";
+
+export async function openReportPage(
+  page: Page,
+  runId: string,
+  opts?: { viewMode?: 'batch' | 'date' },
+): Promise<void> {
+  const mode = opts?.viewMode ?? 'date';
   const base = await serverBaseUrl();
+  if (mode === 'batch') {
+    await page.addInitScript("try { window.localStorage.setItem('br:viewMode:v1', 'batch'); } catch {}");
+    await page.goto(`${base}/?run=${encodeURIComponent(runId)}`);
+    await page.getByTestId('batch-summary-bar').waitFor({ state: 'visible', timeout: 20_000 });
+    await page
+      .locator('[data-testid="batch-timeline-panel"], [data-testid="batch-timeline-compact"]')
+      .first()
+      .waitFor({ state: 'visible', timeout: 20_000 });
+    return;
+  }
+  await page.addInitScript(PRESET_DAY_MODE_SCRIPT);
   await page.goto(`${base}/?run=${encodeURIComponent(runId)}`);
   await page.waitForSelector(
     '[data-testid="stock-kline-card"], [data-testid="board-kline-card"], [data-testid="ref-index-kline-card"]',
