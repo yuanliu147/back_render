@@ -1153,6 +1153,34 @@ function AppInner(props: AppProps) {
     return c0 != null && c0 > 0 && c1 != null && c1 > 0 ? (c1 / c0 - 1) * 100 : null;
   }, [curBatch, dates, hs300Closes]);
 
+  // 第 6 张摘要卡「批次前 → 批次后金额」：批次前取建仓日前最后一条净值（无则回退 initCash），批次后取批末（F）净值；绝不读 F 之后数据
+  const batchRangeEquity = useMemo(() => {
+    let beforeEquity: number | null = null;
+    let afterEquity: number | null = null;
+    if (curBatch) {
+      const buyD = curBatch.buyDate;
+      const endD = curBatch.batchEndDate;
+      let foundBefore = false;
+      let foundAfter = false;
+      for (let i = planData.daily.length - 1; i >= 0 && (!foundBefore || !foundAfter); i--) {
+        const row = planData.daily[i];
+        if (!row || typeof row.date !== 'string') continue;
+        if (!foundAfter && row.date <= endD) {
+          afterEquity = row.equity != null && Number.isFinite(row.equity) ? row.equity : null;
+          foundAfter = true;
+        }
+        if (!foundBefore && row.date < buyD) {
+          beforeEquity = row.equity != null && Number.isFinite(row.equity) ? row.equity : null;
+          foundBefore = true;
+        }
+      }
+      if (!foundBefore && manifest?.initCash != null && Number.isFinite(manifest.initCash)) {
+        beforeEquity = manifest.initCash;
+      }
+    }
+    return { beforeEquity, afterEquity };
+  }, [curBatch?.buyDate, curBatch?.batchEndDate, planData.daily, manifest?.initCash]);
+
   const sectorRetPct = useMemo(() => {
     const code = curBatch?.mainSectorCode ?? null;
     if (!curBatch || !code) return null;
@@ -1947,6 +1975,8 @@ function AppInner(props: AppProps) {
             sectorName={sectorName}
             sectorScoreRank={sectorScoreRank}
             nextBuyDate={batches[safeBatchIdx + 1]?.buyDate ?? null}
+            beforeEquity={batchRangeEquity.beforeEquity}
+            afterEquity={batchRangeEquity.afterEquity}
           />
         ) : null}
       </div>

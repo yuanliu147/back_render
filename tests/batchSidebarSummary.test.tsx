@@ -101,6 +101,8 @@ describe('BatchSummaryBar 与 BatchSidebar', () => {
         sectorName="华为汽车链"
         sectorScoreRank="主线分数第 2 名"
         nextBuyDate="2024-03-18"
+        beforeEquity={1000000}
+        afterEquity={1012500}
       />,
     );
 
@@ -118,8 +120,8 @@ describe('BatchSummaryBar 与 BatchSidebar', () => {
     expect(screen.getByTestId('batch-kpi-excess')).toHaveTextContent('+2.6%');
 
     const reason = screen.getByTestId('batch-kpi-reason');
-    expect(reason).toHaveTextContent('主线分数第 2 名');
-    expect(reason).toHaveTextContent('03-18');
+    expect(reason).toHaveTextContent('1,000,000');
+    expect(reason).toHaveTextContent('1,012,500');
 
     const story = screen.getByTestId('batch-storyline');
     expect(story).toHaveTextContent('华为汽车链');
@@ -145,7 +147,7 @@ describe('BatchSummaryBar 与 BatchSidebar', () => {
     for (const id of ['batch-kpi-ret', 'batch-kpi-sector', 'batch-kpi-hs300', 'batch-kpi-excess', 'batch-storyline']) {
       expect(screen.getByTestId(id).textContent ?? '').not.toContain('NaN%');
     }
-    expect(screen.getByTestId('batch-kpi-reason')).toHaveTextContent('按建仓日分组');
+    expect(screen.getByTestId('batch-kpi-reason')).toHaveTextContent('--');
 
     // stats 尚未算出（undefined）时不编造收益数字
     rerender(

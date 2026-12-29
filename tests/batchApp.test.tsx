@@ -1023,3 +1023,30 @@ describe('App 按批次复盘双模式集成', () => {
     expect(screen.getByTestId('stock-kline-card').getAttribute('data-span')).toBe(spanAfterZoom);
   });
 });
+
+describe('第 6 张 KPI 卡展示批次前金额到批次后金额', () => {
+  it('显示批次前一日权益到批末权益，不读未来净值，切批后两端金额跟随更新', async () => {
+    render(<App provider={makeFixtureProvider()} initialRunId="r1" />);
+    await screen.findByTestId('batch-summary-bar');
+
+    const card0 = screen.getByTestId('batch-kpi-reason');
+    // 第 1 批 buyDate=DATES[0]（之前无 daily 行 → 回退 initCash 1,000,000），批末 sellIdx=4 → equity=1,008,000
+    expect(card0.textContent ?? '').toContain('1,000,000');
+    expect(card0.textContent ?? '').toContain('1,008,000');
+    expect(card0.textContent ?? '').toContain('→');
+    // 不泄露后续批/截止日权益
+    expect(card0.textContent ?? '').not.toContain('1,020,000');
+    expect(card0.textContent ?? '').not.toContain('1,078,000');
+    expect(card0.textContent ?? '').not.toContain('当期入选与调仓');
+
+    fireEvent.click(screen.getByTestId('batch-next'));
+    await waitFor(() =>
+      expect(screen.getByTestId('batch-timeline-pos').textContent ?? '').toContain('第 2 / 3 批'),
+    );
+    const card1 = screen.getByTestId('batch-kpi-reason');
+    // 第 2 批 buyDate=DATES[5] → 批次前最后一条 daily 是 DATES[4]（equity 1,008,000），批末 sellIdx=10 → equity 1,020,000
+    expect(card1.textContent ?? '').toContain('1,008,000');
+    expect(card1.textContent ?? '').toContain('1,020,000');
+    expect(card1.textContent ?? '').not.toContain('1,078,000');
+  });
+});

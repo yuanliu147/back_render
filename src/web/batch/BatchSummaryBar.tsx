@@ -9,6 +9,8 @@ export interface BatchSummaryBarProps {
   sectorName?: string | null;
   sectorScoreRank?: string | null;
   nextBuyDate?: string | null;
+  beforeEquity?: number | null;
+  afterEquity?: number | null;
 }
 
 const CARD_STYLE: CSSProperties = {
@@ -38,8 +40,13 @@ function legNameOf(batch: BatchModel, legIndex: number): string {
   return leg ? leg.name || leg.trade.name || leg.code : '';
 }
 
+function fmtMoney(v: number | null | undefined): string {
+  if (v == null || !Number.isFinite(v)) return '--';
+  return v.toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
 export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
-  const { batch, stats, hs300RetPct, sectorRetPct, sectorName, sectorScoreRank, nextBuyDate } = props;
+  const { batch, stats, hs300RetPct, sectorRetPct, sectorName, beforeEquity, afterEquity } = props;
 
   const batchRetPct = stats?.batchRetPct ?? null;
   const excessPct = batchRetPct != null && hs300RetPct != null ? batchRetPct - hs300RetPct : null;
@@ -47,12 +54,6 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
   const retMain =
     batchRetPct != null ? `${batch.isOpen ? '浮 ' : ''}${fmtSigned(batchRetPct, 1)}` : '--';
   const rangeMain = `${batch.buyDate.slice(5)} → ${batch.isOpen ? '至今' : batch.batchEndDate.slice(5)}`;
-  const reasonMain = sectorScoreRank ?? '按建仓日分组';
-  const reasonSub = nextBuyDate
-    ? `下一批建仓 ${nextBuyDate.slice(5)}`
-    : batch.isOpen
-      ? '持有中（未触发下一批调仓）'
-      : `批末 ${batch.batchEndDate.slice(5)}`;
 
   const hsText = excessPct != null ? `，超额 ${fmtSigned(excessPct, 1)}` : '';
   let bestWorstText = '';
@@ -119,22 +120,20 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
         </div>
 
         <div data-testid="batch-kpi-reason" style={CARD_STYLE}>
-          <div style={TITLE_STYLE}>当期入选与调仓</div>
+          <div style={TITLE_STYLE}>批次前 → 批次后金额</div>
           <div
             style={{
-              fontSize: 12,
+              fontSize: 15,
               fontWeight: 600,
               marginTop: 2,
-              color: '#38bdf8',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
+              color: '#e5ecf6',
+              fontVariantNumeric: 'tabular-nums',
               whiteSpace: 'nowrap',
             }}
-            title={reasonMain}
           >
-            {reasonMain}
+            {`${fmtMoney(beforeEquity)} → ${fmtMoney(afterEquity)}`}
           </div>
-          <div style={SUB_STYLE}>{reasonSub}</div>
+          <div style={SUB_STYLE}>账户总权益（元）</div>
         </div>
       </div>
 

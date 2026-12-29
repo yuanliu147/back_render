@@ -482,7 +482,7 @@ describe('BatchTimelinePanel 交互', () => {
     const vp = screen.getByTestId('batch-track-scroll');
     expect(vp.style.overflowX).toBe('auto');
     expect(vp.style.overflowY).toBe('auto');
-    expect(vp.style.maxHeight).toBe('100px');
+    expect(vp.style.maxHeight).toBe('200px');
     expect(vp.querySelector('#batch-track-svg')).not.toBeNull();
 
     const sel = container.querySelector('.batch-blk[data-selected="true"]');

@@ -505,7 +505,7 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             style={{
               overflowX: 'auto',
               overflowY: 'auto',
-              maxHeight: 100,
+              maxHeight: 200,
               borderRadius: 4,
               cursor: 'grab',
               userSelect: 'none',

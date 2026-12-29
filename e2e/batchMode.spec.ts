@@ -398,7 +398,7 @@ test('层级自适应与兜底模式', async ({ page }) => {
   }
 });
 
-test('批次模式1440x900首屏完整露出主图与MACD副图且个股标题为中文名', async ({ page }) => {
+test('批次模式1440x900轨道展开200px且主图完整可见、个股标题为中文名', async ({ page }) => {
   const fx = ensureFixtures();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openReportPage(page, fx.runs.twoLayer.runId, { viewMode: 'batch' });
@@ -408,11 +408,15 @@ test('批次模式1440x900首屏完整露出主图与MACD副图且个股标题�
   const mainBoxBox = await stockCard.locator('.kline-main-box').boundingBox();
   expect(mainBoxBox).not.toBeNull();
   expect(Math.round(mainBoxBox!.height)).toBe(290);
+  expect(mainBoxBox!.y + mainBoxBox!.height).toBeLessThanOrEqual(900);
 
-  const subBoxBox = await stockCard.locator('.kline-sub-box').boundingBox();
-  expect(subBoxBox).not.toBeNull();
-  expect(subBoxBox!.y).toBeGreaterThanOrEqual(0);
-  expect(subBoxBox!.y + subBoxBox!.height).toBeLessThanOrEqual(900);
+  const trackBox = await page.getByTestId('batch-track-scroll').boundingBox();
+  expect(trackBox).not.toBeNull();
+  expect(trackBox!.height).toBeLessThanOrEqual(201);
+  const trackMaxH = await page.getByTestId('batch-track-scroll').evaluate((el) => (el as HTMLElement).style.maxHeight);
+  expect(trackMaxH).toBe('200px');
+  await expect(page.getByTestId('batch-kpi-reason')).toContainText('批次前');
+  await expect(page.getByTestId('batch-kpi-reason')).toContainText('→');
 
   // 标题应为 名称（6位代码），且名称非纯代码重复
   const titleSpan = stockCard.locator('span').first();
