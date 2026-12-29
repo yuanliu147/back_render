@@ -273,7 +273,7 @@
 
 ### 7.2 上层：可左右滑动的批次轨道
 
-- **坐标与宽度**：横坐标按交易日日期比例定位（浅色日历底尺每个交易日一格，格宽 `pxPerDay` 像素）。默认 `pxPerDay = 22`，`[－缩窄] [＋加宽]` 在 `[18, 76]` 范围内调节。轨道总像素宽 `trackW = L + dates.length * pxPerDay + R`。
+- **坐标与宽度**：横坐标按交易日日期比例定位（浅色日历底尺每个交易日一格，格宽 `pxPerDay` 像素）。默认 `pxPerDay = 22`，`[－缩窄] [＋加宽]` 在 `[18, 76]` 范围内调节。轨道总像素宽 `trackW = L + dates.length * pxPerDay + R`。底尺文字：周一在 `pxPerDay >= 34` 时标 `MM-DD`，否则标日号 `DD` 并加粗（`font-weight="600"`）区分周界；非周一标 `DD`（`pxPerDay >= 10` 时绘制），保证窄格下相邻标签不重叠。
   - 外层用原生横向滚动容器（`overflow-x: auto; overflow-y: auto; max-height: 100px`），内层为实际像素宽度 `trackW` 的 SVG（`width=trackW` 绘制，不用 `viewBox` 缩放至容器宽，保证文字 1:1 清晰）；泳道多于可视高度时轨道框内可纵向滚动，切批自动把选中块纵向滚入视野。
   - **全部横向浏览方式**：
     1. 按住轨道左右拖动平移 `scrollLeft`（自绘 pointer 拖拽）；
@@ -283,9 +283,9 @@
   - **滚轮安全**：绝不把纵向 `deltaY` 劫持成横向滚动（悬停在时间轴上向下滚鼠标时网页照常上下滚动）；只响应原生横向滚动、拖拽、滚动条与按钮。
   - **拖动与点选区分**：按下移动超过 `5px` 为拖拽平移，松手抑制紧随的 `click`；不超过 `5px` 视为点击。
 - **色块与子条绘制规则**：普通状态与 `maskFuture` 状态分别严格按第 6.2、6.3 节矩阵绘制（包括重叠批次时按泳道贪心分行：泳道分配按批次 `[buyIdx, batchEndIdx]` 区间不相交贪心排列；所有块固定高度 `blockH = 56`（A 类也固定 56 高、不随腿数变化），`LANE_TOP = 18`、泳道行距 `LANE_PITCH = 62`、SVG 高 `height = 18 + laneCount * 62 + 14`）。
-  - **子条**：非 A 类最多直接画前 4 条腿子条（`MAX_SUB_BARS = 4`，自 `y+20` 起行距 `8.5`、高 `7`、`rx=1.5`），子条右端不超过实框右端；子条不内嵌小字 label，明细看悬停 `<title>`（C/normal 类 `<title>` 列出全部腿的名称、买卖日与收益）与左栏腿卡，选中腿以亮色描边高亮。
+  - **子条**：非 A 类最多直接画前 4 条腿子条（`MAX_SUB_BARS = 4`，自 `y+20` 起行距 `8.5`、高 `7`、`rx=1.5`），子条像素右端不超过实框右端，子条 DOM 上的 `data-sub-end` 同步记录**实际绘制的右端下标**（被 45 日实框限宽截断时写截断后的下标，腿的真实卖出日期与收益见 `<title>` tooltip 与左栏）；子条不内嵌小字 label，C/normal 类 `<title>` 列出全部腿的名称、买卖日与收益，选中腿以亮色描边高亮。
   - **C/normal 类 `+N` 徽标**：当批内子条数超过 4 时，在标题行收益文字左侧绘制可点击的 `+N` 徽标（`.batch-more-legs[data-more-legs]`，含透明扩大热区 rect 且带 `pointer-events="all"`）。点击徽标只弹出该批剩余腿浮层（`batch-more-legs-pop` / `batch-more-legs-item` / `batch-more-legs-close`，位于 `batch-track-scroll` 外，**不冒泡触发选批**），不选中批次；浮层计入 `OverlayContext`（仅展开态且浮层打开时计数），收起（按钮或外部 `expanded=false`）、再打开其他浮层、点轨道其它块/子条/徽标均同步关闭并归零计数。点击剩余腿项调用 `onSelectTarget(bi, legIndex, true)`（严格 3 实参）并关闭浮层。浮层仅在 `item.showLegs && item.showBatchRet` 时渲染，任何情况下不泄露 B/A 信息。B 类不画 `+N` 徽标。
-  - **窄块防叠字**：按字符宽估算标题与右侧文字组（收益 + 可选 `+N`）宽度，若 `左批号宽 + 右侧组宽 + 14 > 块宽 w`，省略左侧「第 N 批」文字而保留收益与 `+N`（A 类的「未揭示」文本任何宽度下均保留）。
+  - **窄块防叠字**：按字符宽估算标题与右侧文字组宽度。C/normal 类当 `左批号宽 + 右侧组宽 + 14 > w` 时省略左侧「第 N 批」文字而保留收益与 `+N`；B 类「持有中…」在 `w >= estTextW('持有中…',11)+8` 时右对齐收益率位置，超窄块改左对齐 `x1+2`（保留文字不向左溢出相邻块）；A 类「第 N 批」在 `estTextW(batchTitle,11)+10 <= w` 时显示，「未揭示」在 `w >= estTextW('未揭示',11)+8`（约 41px）时绘制可见文本，超窄 A 块保留暗灰底色与 `<title>` 悬停提示而不跨块溢出叠字。
   - **超长色块实框限宽 + 虚线延伸尾**：设 `drawEndIdx`（B 类为 `min(batchEndIdx, FIdx)`，其余为 `batchEndIdx`），`solidEndIdx = min(drawEndIdx, buyIdx + 45 - 1)`（`MAX_SOLID_DAYS = 45`）。实色背景框只画到 `solidEndIdx`；当 `drawEndIdx > solidEndIdx` 时，从实框右端到 `drawEndIdx` 对应轨道位置画一条 `<line class="batch-blk-tail">` 细虚线（`stroke="#64748b"`、`stroke-dasharray="4 3"`、**`pointer-events="none"` 不拦截鼠标**）。业务上的 `batchEndIdx`、收益估值、持有天数与观察线 `F` 完全不变，超出的视觉部分不再以大面积实色块遮挡后续日历；泳道贪心仍按原区间不相交分配（同泳道永不重叠）。选中块自动滚入的横向右端也按 `solidEndIdx` 计算。
 - **点击与键盘导航**：
   - 点色块空白/标题：选中该批次（`selectedBatchIdx`），`selectedLegIndex` 归 0，`focusStockCode` 更新为该批第一腿 `code`，`focusSectorCode` 与 `sectorViewCode` 更新为该批主线板块，`initialWindow.token` 递增使 K 线框到新默认区间。轨道滚动规则：**若选中块在轨道视口内已完全可见则保持 `scrollLeft` 不动，若不完全可见则平滑滚到使其居中**（避免点边缘可见块时画面大跳）。
@@ -309,7 +309,7 @@
 ### 7.4 下层：全回测批次盈亏缩略鸟瞰 + 联动视窗 brush
 
 - 固定撑满容器宽度的自绘 SVG（`viewBox="0 0 1180 48"`、`width="100%" height="48"`、**`preserveAspectRatio="none"`** 确保内容横向铺满容器不两侧留白），颜色与高度按第 6.2、6.3 节遮罩矩阵取值（类别 C/normal 画真实红绿收益柱，类别 A/B 画统一固定高灰柱）。
-- **柱 X 与柱宽**：柱中心锚定该批建仓日在轨道上的 `trackX = L + buyIdx * pxPerDay`（建仓日左边缘对应的轨道坐标），经与 brush 完全相同的线性映射 `mapTrackX(u) = 10 + (u / trackW) * 1160` 映射到 mini 坐标 `cx = mapTrackX(trackX)`，柱 `x = clamp(cx - w/2, 10, 1170 - w)`；柱宽 `w = max(1.5, min(8, (1160 / max(1, n)) * 0.45))`（窄柱形而非扁宽横条），选中批带蓝色描边。
+- **柱 X 与柱宽**：柱中心锚定该批建仓日在轨道上的 `trackX = L + buyIdx * pxPerDay`（建仓日左边缘对应的轨道坐标），经与 brush 完全相同的线性映射 `mapTrackX(u) = 10 + (u / trackW) * 1160` 映射到 mini 坐标 `cx = mapTrackX(trackX)`，柱 `x = clamp(cx - w/2, 10, 1170 - w)`；柱宽 `w = max(1.5, min(8, (1160 / max(1, n)) * 0.45))`（窄柱形而非扁宽横条），选中批带蓝色描边，且选中批 `<rect>` 统一在循环结束后、`#batch-mini-brush` 之前绘制（置于其它柱上层，不被邻近柱身遮住蓝框）。
 - 蓝色视窗 brush 框：反映上层 `scrollLeft` 与 `clientWidth` 在 `trackW` 中的比例位置（`x = 10 + 1160 * scrollLeft / trackW`、`width = 1160 * clientWidth / trackW`，由 `computeBrushRect` 精确给出；监听 `scroll` 事件只 `setAttribute` 更新 brush 的 `x/width`，不重绘 React 树，保证顺滑）。因为柱 X 与 brush 共用同一 `mapTrackX` 映射，brush 精确框住当前视口内的批次柱。
 - 交互：拖动 brush 或点击缩略图空白处时，按互逆公式 `trackPos = ((frac * 1180 - 10) / 1160) * trackW`（其中 `frac` 为鼠标在 mini 容器内的横向比例）计算 `trackPos` 并反向设置 `vp.scrollLeft = clamp(trackPos - vp.clientWidth / 2, 0, maxScroll)` 使其对应居中，同时同步 brush。
 - 大批次数量（如 > 258 批）时柱宽自适应缩窄（最小像素宽 `1.5px`），不因柱宽压缩导致 brush 与柱位置错位。

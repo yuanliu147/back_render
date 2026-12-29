@@ -246,6 +246,9 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
       makeLeg(0, '600002', '乙二地产', 1, 15),
       makeLeg(1, '600005', '丙五钢铁', 1, 14),
       makeLeg(2, '600006', '庚六有色', 1, 13),
+      makeLeg(3, '600007', '辛七传媒', 1, 12),
+      makeLeg(4, '600008', '壬八化工', 1, 12),
+      makeLeg(5, '600013', '癸九电子', 1, 11),
     ]);
     const bC = makeBatch('bC', 2, [makeLeg(0, '600003', '丁三酿酒', 2, 6)]);
     const batches = [bB, bC];
@@ -276,7 +279,7 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
     const subEnds = Array.from(gB.querySelectorAll('rect.batch-sub-bar')).map((r) =>
       Number(r.getAttribute('data-sub-end')),
     );
-    expect(subEnds.length).toBeGreaterThan(0);
+    expect(subEnds.length).toBe(4); // 6 腿 B 类最多画 4 条子条
     for (const e of subEnds) expect(e).toBeLessThanOrEqual(6);
 
     expect(gB.textContent).toContain('持有中');
@@ -286,6 +289,7 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
     expect(gB.querySelector('.batch-blk-ret')).toBeNull();
     expect(gB.querySelector('.batch-sub-label')).toBeNull();
     expect(gB.querySelector('[data-more-legs]')).toBeNull();
+    expect(gB.querySelectorAll('[data-more-legs]')).toHaveLength(0);
     expect(gB.querySelector('[data-leg]')?.getAttribute('data-leg')).toBe('0:0');
 
     // 选中批 B1 (C) 正常显示收益与子条
@@ -337,10 +341,10 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
     expect(gNorm.querySelector('line.batch-blk-tail')).toBeNull();
   });
 
-  it('宽度不足时省略左侧批号文本但保留收益率不叠字，A 类窄块仍保留未揭示且无腿信息', () => {
+  it('宽度不足时省略左侧批号文本但保留收益率不叠字，A 类窄块（宽度可容时）仍保留未揭示且无腿信息', () => {
     // buyIdx=1, sellIdx=4, pxPerDay=20 → w = 5*20 - 5 = 75px：旧逻辑 w>=56 会同时画批号与收益导致叠字
     const bNarrowC = makeBatch('bNC', 1, [makeLeg(0, '600011', '窄块股', 1, 4)]);
-    const bA = makeBatch('bNA', 2, [makeLeg(0, '600012', '未来股', 20, 21)]);
+    const bA = makeBatch('bNA', 2, [makeLeg(0, '600012', '未来股', 20, 22)]); // 跨 3 天：w = 55 >= 41
     const batches = [bNarrowC, bA];
     // selectedBatchIdx=0 → FIdx=4，bA buyIdx=20 > 4 属于 A
     const maskView = computeBatchMaskView(batches, 0, DATES, true);
@@ -369,7 +373,7 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
     expect(gA.textContent).not.toContain('未来股');
   });
 
-  it('超长块宽度不随腿数变化泄露（A 类固定块高 56）', () => {
+  it('A 类块高固定 56 不随腿数变化且无子条 data-leg', () => {
     const a1 = makeBatch('a1', 5, [makeLeg(0, '600021', '甲', 50, 60)]);
     const a2 = makeBatch('a2', 6, [
       makeLeg(0, '600022', '乙', 52, 62),
@@ -515,5 +519,399 @@ describe('鸟瞰柱形收窄与日历轨道 X 轴对齐', () => {
 
     const expectedLeft = trackX - 300 / 2;
     expect(Math.abs(vp.scrollLeft - expectedLeft)).toBeLessThan(1);
+  });
+});
+
+describe('终审与截图集中修复回归', () => {
+  function sixLegBatch(id: string, no: number, buyIdx: number, sellIdx: number): BatchModel {
+    return makeBatch(
+      id,
+      no,
+      Array.from({ length: 6 }, (_, i) =>
+        makeLeg(i, `60${String(no * 10 + i).padStart(4, '0')}`, `腿${no}-${i}`, buyIdx, sellIdx),
+      ),
+      buyIdx,
+    );
+  }
+
+  it('I-1a：+N 打开时切换遮罩使来源批变 A（浮层隐藏），overlayCount 必须归零且取消遮罩后不复活', () => {
+    const b0 = makeBatch('m0', 1, [makeLeg(0, '600101', '当前短批', 0, 5)]);
+    const b1 = sixLegBatch('m1', 2, 10, 14); // buyIdx=10 > FIdx=5：开遮罩后变 A
+    const batches = [b0, b1];
+
+    const { rerender } = render(
+      <Harness>
+        <BatchTimelinePanel
+          dates={DATES}
+          batches={batches}
+          maskView={computeBatchMaskView(batches, 0, DATES, false)}
+          returns={{ m0: makeStats(1, 1), m1: makeStats(3, 6) }}
+          selectedBatchIdx={0}
+          selectedLegIndex={0}
+          onSelectTarget={vi.fn()}
+          maskFuture={false}
+          onMaskFutureChange={vi.fn()}
+          expanded={true}
+          onExpandedChange={vi.fn()}
+        />
+      </Harness>,
+    );
+
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    expect(screen.getByTestId('batch-more-legs-pop')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+
+    // 切到遮罩 true：b1 变 A 类
+    rerender(
+      <Harness>
+        <BatchTimelinePanel
+          dates={DATES}
+          batches={batches}
+          maskView={computeBatchMaskView(batches, 0, DATES, true)}
+          returns={{ m0: makeStats(1, 1), m1: makeStats(3, 6) }}
+          selectedBatchIdx={0}
+          selectedLegIndex={0}
+          onSelectTarget={vi.fn()}
+          maskFuture={true}
+          onMaskFutureChange={vi.fn()}
+          expanded={true}
+          onExpandedChange={vi.fn()}
+        />
+      </Harness>,
+    );
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+
+    // 取消遮罩：b1 恢复 C 类，但浮层不应带着过期 moreLegsBi 自动复活
+    rerender(
+      <Harness>
+        <BatchTimelinePanel
+          dates={DATES}
+          batches={batches}
+          maskView={computeBatchMaskView(batches, 0, DATES, false)}
+          returns={{ m0: makeStats(1, 1), m1: makeStats(3, 6) }}
+          selectedBatchIdx={0}
+          selectedLegIndex={0}
+          onSelectTarget={vi.fn()}
+          maskFuture={false}
+          onMaskFutureChange={vi.fn()}
+          expanded={true}
+          onExpandedChange={vi.fn()}
+        />
+      </Harness>,
+    );
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+  });
+
+  it('I-1b：打开 +N 后点 batch-next / batch-prev 或外部切批（抽屉跳转改 selectedBatchIdx）都关闭浮层且计数归零', () => {
+    const b0 = makeBatch('n0', 1, [makeLeg(0, '600101', '批0', 0, 5)]);
+    const b1 = sixLegBatch('n1', 2, 10, 14);
+    const b2 = makeBatch('n2', 3, [makeLeg(0, '600102', '批2', 30, 36)]);
+    const batches = [b0, b1, b2];
+
+    function ControlledNav() {
+      const [sel, setSel] = useState(0);
+      const [ext, setExt] = useState(0);
+      void ext;
+      return (
+        <Harness>
+          <button type="button" data-testid="external-jump" onClick={() => setSel(2)}>
+            外部跳转
+          </button>
+          <BatchTimelinePanel
+            dates={DATES}
+            batches={batches}
+            maskView={computeBatchMaskView(batches, sel, DATES, false)}
+            returns={{ n0: makeStats(1, 1), n1: makeStats(3, 6), n2: makeStats(2, 1) }}
+            selectedBatchIdx={sel}
+            selectedLegIndex={0}
+            onSelectTarget={(bi) => setSel(bi)}
+            maskFuture={false}
+            onMaskFutureChange={vi.fn()}
+            expanded={true}
+            onExpandedChange={vi.fn()}
+          />
+        </Harness>
+      );
+    }
+
+    render(<ControlledNav />);
+    // batch-next
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+    fireEvent.click(screen.getByTestId('batch-next'));
+    expect(screen.getByTestId('batch-timeline-pos').textContent).toContain('第 2 / 3 批');
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+
+    // batch-prev：b1 在新选批 b2 下是 C（sel=1, FIdx=14 >= 14）仍有徽标
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+    fireEvent.click(screen.getByTestId('batch-prev'));
+    expect(screen.getByTestId('batch-timeline-pos').textContent).toContain('第 1 / 3 批');
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+
+    // 外部跳转（模拟 TradesDrawer 只改 selectedBatchIdx）
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+    fireEvent.click(screen.getByTestId('external-jump'));
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+  });
+
+  it('状态机加固：同徽标再点关闭、跨批徽标切换计数恒为 1、点轨道块/子条/日历格关闭、unmount 与 StrictMode 计数准确', () => {
+    const b0 = sixLegBatch('s0', 1, 0, 4); // 与 s1 buy 区间不相交需错开：s0 0..4 不够 6 腿？用 6 腿同 buy=0 sell=4 各 leg sell 不同但都 <=4，batchEnd=4
+    const b1 = sixLegBatch('s1', 2, 10, 14);
+    const batches = [b0, b1];
+    const mkProps = (over: Partial<BatchTimelinePanelProps> = {}): BatchTimelinePanelProps => ({
+      dates: DATES,
+      batches,
+      maskView: computeBatchMaskView(batches, 0, DATES, false),
+      returns: { s0: makeStats(2, 6), s1: makeStats(3, 6) },
+      selectedBatchIdx: 0,
+      selectedLegIndex: 0,
+      onSelectTarget: vi.fn(),
+      maskFuture: false,
+      onMaskFutureChange: vi.fn(),
+      expanded: true,
+      onExpandedChange: vi.fn(),
+      ...over,
+    });
+
+    // StrictMode 挂载下验证计数准确
+    const strictRender = render(
+      <React.StrictMode>
+        <Harness>
+          <BatchTimelinePanel {...mkProps()} />
+        </Harness>
+      </React.StrictMode>,
+    );
+    const strictCount = () =>
+      strictRender.container.querySelector('[data-testid="overlay-count"]')!.textContent;
+    expect(strictCount()).toBe('0');
+
+    // 同徽标 toggle 关闭
+    fireEvent.click(document.querySelector('[data-more-legs="0"] rect')!);
+    expect(strictCount()).toBe('1');
+    fireEvent.click(document.querySelector('[data-more-legs="0"] rect')!);
+    expect(strictCount()).toBe('0');
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+
+    // 跨批徽标直接切换：仍只有 1 个浮层、计数恒 1、内容切到新批
+    fireEvent.click(document.querySelector('[data-more-legs="0"] rect')!);
+    expect(screen.getByTestId('batch-more-legs-pop').textContent).toContain('第 1 批');
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    expect(screen.getAllByTestId('batch-more-legs-pop')).toHaveLength(1);
+    expect(strictCount()).toBe('1');
+    expect(screen.getByTestId('batch-more-legs-pop').textContent).toContain('第 2 批');
+
+    // 点轨道其它子条关闭浮层
+    const spyProps = strictRender.container.querySelector('g.batch-blk[data-bi="0"] [data-leg="0:1"]')!;
+    fireEvent.click(spyProps);
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(strictCount()).toBe('0');
+
+    // 点轨道其它块关闭
+    fireEvent.click(document.querySelector('[data-more-legs="1"] rect')!);
+    fireEvent.click(document.querySelector('g.batch-blk[data-bi="0"] rect.batch-blk-rect')!);
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(strictCount()).toBe('0');
+
+    // 点日历格（0 覆盖分支 day 100）关闭
+    fireEvent.click(document.querySelector('[data-more-legs="0"] rect')!);
+    fireEvent.click(document.querySelector('rect.batch-cal-cell[data-cal="100"]')!);
+    expect(screen.queryByTestId('batch-more-legs-pop')).toBeNull();
+    expect(strictCount()).toBe('0');
+
+    strictRender.unmount();
+
+    // 浮层打开时卸载面板组件本身（保留外层 OverlayContext 计数器挂载）→ 清理 effect 后计数归零
+    function UnmountHost() {
+      const [show, setShow] = useState(true);
+      return (
+        <Harness>
+          <button type="button" data-testid="unmount-panel" onClick={() => setShow(false)}>
+            卸载面板
+          </button>
+          {show ? <BatchTimelinePanel {...mkProps()} /> : null}
+        </Harness>
+      );
+    }
+    const uh = render(<UnmountHost />);
+    const uhCount = () => uh.container.querySelector('[data-testid="overlay-count"]')!.textContent;
+    fireEvent.click(uh.container.querySelector('[data-more-legs="0"] rect')!);
+    expect(uhCount()).toBe('1');
+    fireEvent.click(screen.getByTestId('unmount-panel'));
+    expect(uhCount()).toBe('0');
+  });
+
+  it('A 类色块画在自身建仓日历位置且宽度正常，不坍缩到观察线；超窄 1 天 A 块不溢出「未揭示」文字', () => {
+    const sel = makeBatch('sa0', 1, [makeLeg(0, '600201', '选中短批', 2, 6)]); // FIdx = 6
+    const aWide = makeBatch('sa1', 2, [makeLeg(0, '600202', '未来宽批', 12, 15)]); // 跨 4 天
+    const aTiny = makeBatch('sa2', 3, [makeLeg(0, '600203', '未来窄批', 20, 20)]); // 跨 1 天
+    const batches = [sel, aWide, aTiny];
+    const maskView = computeBatchMaskView(batches, 0, DATES, true);
+    expect(maskView.FIdx).toBe(6);
+    expect(maskView.items[1].category).toBe('A');
+    expect(maskView.items[2].category).toBe('A');
+
+    const pxPerDay = 18;
+    const fx = BATCH_TRACK_PAD_L + (6 + 1) * pxPerDay - 0.5;
+    const svg = renderBatchTrackSvg({
+      dates: DATES,
+      batches,
+      maskView,
+      returns: { sa0: makeStats(1, 1), sa1: makeStats(2, 1), sa2: makeStats(3, 1) },
+      selectedBatchIdx: 0,
+      selectedLegIndex: 0,
+      pxPerDay,
+    });
+
+    // 跨 4 天的 A 块：画在 buyIdx=12 的日历位置，宽 67px，整体在观察线 fx 右侧（不坍缩到 F）
+    const gWide = blockEl(svg, 1);
+    const rectWide = gWide.querySelector('rect.batch-blk-rect')!;
+    const wx = Number(rectWide.getAttribute('x'));
+    const ww = Number(rectWide.getAttribute('width'));
+    expect(wx).toBeCloseTo(BATCH_TRACK_PAD_L + 12 * pxPerDay + 2.5, 4);
+    expect(ww).toBeCloseTo(4 * pxPerDay - 5, 4);
+    expect(wx).toBeGreaterThan(fx);
+    expect(gWide.textContent).toContain('未揭示');
+    expect(gWide.textContent).not.toContain('%');
+    expect(gWide.querySelector('[data-leg]')).toBeNull();
+
+    // 跨 1 天的超窄 A 块：宽 13px，不画 33px 宽会溢出叠字的「未揭示」文本，但保留 <title> 与暗灰样式
+    const gTiny = blockEl(svg, 2);
+    const rectTiny = gTiny.querySelector('rect.batch-blk-rect')!;
+    expect(Number(rectTiny.getAttribute('width'))).toBeLessThan(20);
+    expect(gTiny.querySelector('title')?.textContent).toBe('观察日之后建仓的批次（盲测遮罩中）');
+    expect(rectTiny.getAttribute('fill')).toBe('#182132');
+    const tinyTexts = Array.from(gTiny.querySelectorAll('text')).map((t) => t.textContent);
+    expect(tinyTexts).not.toContain('未揭示');
+  });
+
+  it('日历顶尺在 pxPerDay=18/22 下相邻标签不重叠，22 不画 MM-DD，36 时周一显示 MM-DD', () => {
+    const sel = makeBatch('cal-sel', 1, [makeLeg(0, '600301', '甲', 0, 3)]);
+    const batches = [sel];
+    const maskView = computeBatchMaskView(batches, 0, DATES, false);
+
+    const estW = (s: string, fontSize: number) => {
+      let w = 0;
+      for (const ch of s) w += (ch.codePointAt(0) ?? 0) > 255 ? fontSize : fontSize * 0.6;
+      return w;
+    };
+
+    for (const pxPerDay of [18, 22]) {
+      const svg = renderBatchTrackSvg({
+        dates: DATES,
+        batches,
+        maskView,
+        returns: { 'cal-sel': makeStats(1, 1) },
+        selectedBatchIdx: 0,
+        selectedLegIndex: 0,
+        pxPerDay,
+      });
+      const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+      const labels = Array.from(doc.querySelectorAll('g.batch-cal-day text')).map((t) => {
+        const x = Number(t.getAttribute('x'));
+        const s = t.textContent ?? '';
+        return { s, x, r: x + estW(s, 10) };
+      });
+      for (let i = 1; i < labels.length; i++) {
+        expect(labels[i].x).toBeGreaterThanOrEqual(labels[i - 1].r + 0.5);
+      }
+      if (pxPerDay === 22) {
+        expect(labels.every((l) => !l.s.includes('-'))).toBe(true);
+      }
+    }
+
+    // pxPerDay=34（>=34）时周一恢复 MM-DD，且同样不重叠
+    const wideSvg = renderBatchTrackSvg({
+      dates: DATES,
+      batches,
+      maskView,
+      returns: { 'cal-sel': makeStats(1, 1) },
+      selectedBatchIdx: 0,
+      selectedLegIndex: 0,
+      pxPerDay: 34,
+    });
+    const wdoc = new DOMParser().parseFromString(wideSvg, 'image/svg+xml');
+    const wlabels = Array.from(wdoc.querySelectorAll('g.batch-cal-day text')).map((t) => {
+      const x = Number(t.getAttribute('x'));
+      const s = t.textContent ?? '';
+      return { s, x, r: x + estW(s, 10) };
+    });
+    expect(wlabels.some((l) => l.s.includes('-'))).toBe(true);
+    for (let i = 1; i < wlabels.length; i++) {
+      expect(wlabels[i].x).toBeGreaterThanOrEqual(wlabels[i - 1].r + 0.5);
+    }
+  });
+
+  it('超窄 1 天 B 块「持有中…」左对齐在块内起笔，不向右/左错位溢出，长跨度 B 块虚线尾也不越过观察线 F', () => {
+    const sel = makeBatch('bs0', 1, [makeLeg(0, '600401', '观察批', 0, 50)]); // FIdx=50
+    const bB1 = makeBatch('bB1', 2, [makeLeg(0, '600403', 'B长持', 2, 80)]); // buy=2<=50, end=80>50 → B，跨度到 F 为 49 天 > 45
+    // 构造 1 天宽 B 块：buyIdx 恰等于 FIdx(50)，batchEndIdx=60 > 50 → drawEndIdx=FIdx=50 → solidEndIdx=50 → 块跨度恰好 1 天
+    const bOneDay = makeBatch('bOne', 4, [makeLeg(0, '600405', 'B一天宽', 50, 60)]);
+    const batches = [sel, bB1, bOneDay];
+    const maskView = computeBatchMaskView(batches, 0, DATES, true);
+    expect(maskView.FIdx).toBe(50);
+    expect(maskView.items[1].category).toBe('B');
+    expect(maskView.items[2].category).toBe('B');
+
+    const pxPerDay = 18;
+    const fx = BATCH_TRACK_PAD_L + (50 + 1) * pxPerDay - 0.5;
+    const svg = renderBatchTrackSvg({
+      dates: DATES,
+      batches,
+      maskView,
+      returns: { bs0: makeStats(1, 1), bB1: makeStats(2, 1), bOne: makeStats(3, 1) },
+      selectedBatchIdx: 0,
+      selectedLegIndex: 0,
+      pxPerDay,
+    });
+
+    // bOneDay 的绘制区间恰好 [50, 50] → w = 18-5 = 13px
+    const gOne = blockEl(svg, 2);
+    const rOne = gOne.querySelector('rect.batch-blk-rect')!;
+    expect(Number(rOne.getAttribute('width'))).toBeLessThan(20);
+    const holdText = Array.from(gOne.querySelectorAll('text')).find((t) => t.textContent === '持有中…')!;
+    expect(holdText).toBeTruthy();
+    expect(holdText.getAttribute('text-anchor')).toBe('start');
+    expect(Number(holdText.getAttribute('x'))).toBeGreaterThanOrEqual(Number(rOne.getAttribute('x')));
+
+    // 长跨度 B 块（drawEndIdx=FIdx=50 距 buy=2 共 49 交易日 > 45）有虚线尾，且虚线尾终点也不越观察线 fx
+    const gLongB = blockEl(svg, 1);
+    const tail = gLongB.querySelector('line.batch-blk-tail');
+    expect(tail).not.toBeNull();
+    expect(tail!.getAttribute('pointer-events')).toBe('none');
+    expect(Number(tail!.getAttribute('x2'))).toBeLessThanOrEqual(fx);
+  });
+
+  it('鸟瞰图选中批次柱绘制在其它柱之上（brush 之前），不被邻近柱身盖住', () => {
+    const batches = Array.from({ length: 5 }, (_, i) =>
+      makeBatch(`mp${i}`, i + 1, [makeLeg(0, `60050${i}`, `股${i}`, i * 5, i * 5 + 2)]),
+    );
+    const returns: Record<string, BatchReturnStats> = {};
+    batches.forEach((b) => {
+      returns[b.id] = makeStats(5, 1);
+    });
+    const svg = renderBatchMiniSvg({
+      batches,
+      maskView: computeBatchMaskView(batches, 1, DATES, false),
+      returns,
+      selectedBatchIdx: 1,
+      trackW: 2000,
+      pxPerDay: 22,
+    });
+    const positions = Array.from(svg.matchAll(/<rect class="batch-mini-bar"[^>]*data-bi="(\d+)"[^>]*>/g)).map(
+      (m) => ({ bi: Number(m[1]), idx: m.index! }),
+    );
+    expect(positions).toHaveLength(5);
+    const selPos = positions.find((p) => p.bi === 1)!;
+    for (const p of positions) {
+      if (p.bi !== 1) expect(selPos.idx).toBeGreaterThan(p.idx);
+    }
+    expect(selPos.idx).toBeLessThan(svg.indexOf('id="batch-mini-brush"'));
   });
 });

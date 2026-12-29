@@ -68,7 +68,22 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
   const [pxPerDay, setPxPerDay] = useState(22);
   const [overlapState, setOverlapState] = useState<OverlapState | null>(null);
   const [moreLegsBi, setMoreLegsBi] = useState<number | null>(null);
-  useOverlayCounter(expanded && (overlapState !== null || moreLegsBi !== null));
+
+  const moreBatch = moreLegsBi !== null ? batches[moreLegsBi] : undefined;
+  const moreItem = moreLegsBi !== null ? maskView.items[moreLegsBi] : undefined;
+  const moreRestSubs =
+    moreBatch && moreItem && moreItem.showLegs && moreItem.showBatchRet
+      ? moreItem.subBars.slice(MAX_SUB_BARS)
+      : [];
+  const moreOpen = Boolean(
+    moreLegsBi !== null &&
+      moreBatch &&
+      moreItem &&
+      moreItem.showLegs &&
+      moreItem.showBatchRet &&
+      moreRestSubs.length > 0,
+  );
+  useOverlayCounter(expanded && (overlapState !== null || moreOpen));
 
   useEffect(() => {
     if (!expanded) {
@@ -76,6 +91,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
       setMoreLegsBi(null);
     }
   }, [expanded]);
+
+  useEffect(() => {
+    setMoreLegsBi(null);
+  }, [selectedBatchIdx, maskFuture]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const miniWrapRef = useRef<HTMLDivElement | null>(null);
@@ -317,12 +336,6 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
   const selBatch = batches[selectedBatchIdx];
   const posText = `第 ${selectedBatchIdx + 1} / ${batches.length} 批${selBatch ? ` · ${selBatch.buyDate.slice(5)} 建仓` : ''}`;
 
-  const moreBatch = moreLegsBi !== null ? batches[moreLegsBi] : undefined;
-  const moreItem = moreLegsBi !== null ? maskView.items[moreLegsBi] : undefined;
-  const moreRestSubs =
-    moreBatch && moreItem && moreItem.showLegs && moreItem.showBatchRet
-      ? moreItem.subBars.slice(MAX_SUB_BARS)
-      : [];
   const morePopup =
     moreBatch && moreLegsBi !== null && moreItem && moreItem.showLegs && moreItem.showBatchRet && moreRestSubs.length > 0 ? (
       <div
@@ -402,7 +415,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
         size="small"
         data-testid="batch-prev"
         disabled={prevDisabled}
-        onClick={() => onSelectTarget(Math.max(0, selectedBatchIdx - 1), 0)}
+        onClick={() => {
+          setMoreLegsBi(null);
+          onSelectTarget(Math.max(0, selectedBatchIdx - 1), 0);
+        }}
       >
         ◀ 上一批
       </Button>
@@ -413,7 +429,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
         size="small"
         data-testid="batch-next"
         disabled={nextDisabled}
-        onClick={() => onSelectTarget(Math.min(batches.length - 1, selectedBatchIdx + 1), 0)}
+        onClick={() => {
+          setMoreLegsBi(null);
+          onSelectTarget(Math.min(batches.length - 1, selectedBatchIdx + 1), 0);
+        }}
       >
         下一批 ▶
       </Button>
@@ -450,7 +469,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             </Button>
             <Checkbox
               checked={maskFuture}
-              onChange={(e) => onMaskFutureChange(e.target.checked)}
+              onChange={(e) => {
+                setMoreLegsBi(null);
+                onMaskFutureChange(e.target.checked);
+              }}
             >
               遮罩未来走势
             </Checkbox>

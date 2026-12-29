@@ -128,8 +128,9 @@ function renderBlock(
   fIdx: number,
 ): string {
   const y = LANE_TOP + lane * LANE_PITCH;
-  const isB = item.category === 'B' || !item.showBatchRet;
-  // B 类绘制右端最多到观察线 F，绝不越过盲测前沿泄露未来持有跨度
+  const isA = item.category === 'A' || !item.showLegs;
+  const isB = !isA && (item.category === 'B' || !item.showBatchRet);
+  // 仅 B 类绘制右端截到观察线 F；A 类画在自身建仓日历位置与真实区间宽度
   const drawEndIdx = isB ? Math.min(b.batchEndIdx, fIdx) : b.batchEndIdx;
   const solidEndIdx = Math.min(drawEndIdx, b.buyIdx + MAX_SOLID_DAYS - 1);
   const { x1, w } = blockX(b, pxPerDay, solidEndIdx);
@@ -164,15 +165,18 @@ function renderBlock(
   };
 
   if (item.category === 'A' || !item.showLegs) {
+    const batchTitle = `第 ${b.no} 批`;
     return (
       open +
       `<title>观察日之后建仓的批次（盲测遮罩中）</title>` +
       `<rect class="batch-blk-rect" x="${f2(x1)}" y="${y}" width="${f2(w)}" height="${BLOCK_H}" rx="5" fill="${A_FILL}" ${selStroke}/>` +
       tailLine +
-      (w >= 52
-        ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" fill="${MUTED}" pointer-events="none">第 ${b.no} 批</text>`
+      (estTextW(batchTitle, 11) + 10 <= w
+        ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" fill="${MUTED}" pointer-events="none">${batchTitle}</text>`
         : '') +
-      `<text class="batch-blk-muted" x="${f2(x1 + 6)}" y="${y + 32}" font-size="11" fill="${MUTED}" pointer-events="none">未揭示</text>` +
+      (w >= estTextW('未揭示', 11) + 8
+        ? `<text class="batch-blk-muted" x="${f2(x1 + 6)}" y="${y + 32}" font-size="11" fill="${MUTED}" pointer-events="none">未揭示</text>`
+        : '') +
       `</g>`
     );
   }
@@ -181,6 +185,9 @@ function renderBlock(
     const titleTxt = `第 ${b.no} 批 · ${b.buyDate} 建仓 · 截至观察日尚未全部平仓（后续卖出信息已遮蔽）`;
     const batchTitle = `第 ${b.no} 批`;
     const holdingTxt = '持有中…';
+    const fitsHoldingRight = estTextW(holdingTxt, 11) + 8 <= w;
+    const holdX = fitsHoldingRight ? x1 + w - 5 : x1 + 2;
+    const holdAnchor = fitsHoldingRight ? 'end' : 'start';
     let bars = '';
     item.subBars.slice(0, MAX_SUB_BARS).forEach((sb, si) => {
       bars += subBar(sb, si, 'rgba(56,189,248,0.45)');
@@ -193,7 +200,7 @@ function renderBlock(
       (estTextW(batchTitle, 11) + estTextW(holdingTxt, 11) + 14 <= w
         ? `<text x="${f2(x1 + 6)}" y="${y + 15}" font-size="11" font-weight="600" fill="${TEXT}" pointer-events="none">${batchTitle}</text>`
         : '') +
-      `<text class="batch-blk-muted" x="${f2(x1 + w - 5)}" y="${y + 15}" text-anchor="end" font-size="11" fill="${MUTED}" pointer-events="none">${holdingTxt}</text>` +
+      `<text class="batch-blk-muted" x="${f2(holdX)}" y="${y + 15}" text-anchor="${holdAnchor}" font-size="11" fill="${MUTED}" pointer-events="none">${holdingTxt}</text>` +
       bars +
       `</g>`
     );
@@ -294,12 +301,14 @@ export function renderBatchTrackSvg(args: {
     parts.push(
       `<rect class="batch-cal-cell" data-cal="${i}" x="${f2(x)}" y="0" width="${pxPerDay}" height="${height - 18}" fill="${bg}" stroke="#18243a" stroke-width="0.6"/>`,
     );
-    const label = isMonday
-      ? (dates[i].slice(5) || dates[i])
-      : (dates[i].slice(8, 10) || dates[i]);
-    if (label && (isMonday ? pxPerDay >= 22 : pxPerDay >= 10)) {
+    const label =
+      isMonday && pxPerDay >= 34
+        ? (dates[i].slice(5) || dates[i])
+        : (dates[i].slice(8, 10) || dates[i]);
+    if (label && pxPerDay >= 10) {
+      const weightAttr = isMonday ? ' font-weight="600"' : '';
       parts.push(
-        `<text x="${f2(x + 3)}" y="14" font-size="10" fill="${MUTED}" pointer-events="none">${esc(label)}</text>`,
+        `<text x="${f2(x + 3)}" y="14" font-size="10" fill="${MUTED}"${weightAttr} pointer-events="none">${esc(label)}</text>`,
       );
     }
     parts.push(`</g>`);
@@ -378,6 +387,7 @@ export function renderBatchMiniSvg(args: {
     `<line x1="10" y1="26" x2="1170" y2="26" stroke="${A_STROKE}" stroke-width="1" pointer-events="none"/>`,
   ];
 
+  let selectedRect = '';
   for (let bi = 0; bi < batches.length; bi++) {
     const b = batches[bi];
     const kind = maskView.items[bi]?.barKind ?? 'real';
@@ -385,31 +395,32 @@ export function renderBatchMiniSvg(args: {
     const cx = 10 + ((BATCH_TRACK_PAD_L + b.buyIdx * pxDay) / tw) * 1160;
     const x = Math.max(10, Math.min(1170 - w, cx - w / 2));
     const selAttrs = bi === selectedBatchIdx ? ` stroke="${ACCENT}" stroke-width="1"` : '';
+    let rectStr: string;
     if (kind === 'neutral') {
-      parts.push(
-        `<rect class="batch-mini-bar" y="22" height="8" fill="${NEUTRAL_BAR}" x="${f2(x)}" width="${f2(w)}" data-tone="neutral" data-bi="${bi}"${selAttrs} rx="1"/>`,
-      );
-      continue;
-    }
-    const v = returns[b.id]?.batchRetPct;
-    let y = 24;
-    let h = 4;
-    let fill = NEUTRAL_BAR;
-    if (v != null && Number.isFinite(v)) {
-      h = Math.max(2, Math.min(20, (Math.abs(v) / maxAbs) * 20));
-      if (v >= 0) {
-        y = 26 - h;
-        fill = UP;
-      } else {
-        y = 26;
-        fill = DOWN;
+      rectStr = `<rect class="batch-mini-bar" y="22" height="8" fill="${NEUTRAL_BAR}" x="${f2(x)}" width="${f2(w)}" data-tone="neutral" data-bi="${bi}"${selAttrs} rx="1"/>`;
+    } else {
+      const v = returns[b.id]?.batchRetPct;
+      let y = 24;
+      let h = 4;
+      let fill = NEUTRAL_BAR;
+      if (v != null && Number.isFinite(v)) {
+        h = Math.max(2, Math.min(20, (Math.abs(v) / maxAbs) * 20));
+        if (v >= 0) {
+          y = 26 - h;
+          fill = UP;
+        } else {
+          y = 26;
+          fill = DOWN;
+        }
       }
+      rectStr = `<rect class="batch-mini-bar" y="${f2(y)}" height="${f2(h)}" fill="${fill}" x="${f2(x)}" width="${f2(w)}" data-tone="real" data-bi="${bi}"${selAttrs} rx="1"/>`;
     }
-    parts.push(
-      `<rect class="batch-mini-bar" y="${f2(y)}" height="${f2(h)}" fill="${fill}" x="${f2(x)}" width="${f2(w)}" data-tone="real" data-bi="${bi}"${selAttrs} rx="1"/>`,
-    );
+    // 选中批柱最后画（位于 brush 之下），避免被邻近批次柱身盖住蓝框
+    if (bi === selectedBatchIdx) selectedRect = rectStr;
+    else parts.push(rectStr);
   }
 
+  if (selectedRect) parts.push(selectedRect);
   parts.push(
     `<rect id="batch-mini-brush" x="10" y="2" width="100" height="44" fill="rgba(56,189,248,0.12)" stroke="${ACCENT}" stroke-width="1.5" pointer-events="none"/>`,
   );
