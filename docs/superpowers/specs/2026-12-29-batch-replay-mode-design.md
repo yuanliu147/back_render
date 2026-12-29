@@ -219,7 +219,7 @@
 - **`maskFuture` 状态与开关位置（主人已拍板：批次模式默认关闭）**：
   - 本节下文中的 `maskFuture` 均指**批次模式专用的 `batchMaskFuture` 布尔 state**，其**默认初始值为 `false`**（普通复盘直接看全部批次鸟瞰与卖后走势，做盲测时手动勾选）。该 state 不持久化到 `localStorage`（页面刷新回到默认 `false`），在同次会话内切换方案与切换 `viewMode` 时保留用户当前勾选值。
   - **原「按日期浏览」模式继续使用线上原有 `maskFuture` state，默认仍为 `true`（线上现状与既有按日盲测测试完全不变）**；两个模式的遮罩 state 相互独立、互不覆盖。`BatchTimelinePanel` 组件 props 命名沿用 `maskFuture: boolean` 与 `onMaskFutureChange: (v: boolean) => void`，App 在批次分支传入 `batchMaskFuture`、在按日分支传原 `maskFuture`。
-  - 开关 UI：`BatchTimelinePanel` 展开态底部控制行渲染与线上同款 antd `Checkbox`，**文案严格为「遮罩未来走势」**（class 为 `ant-checkbox-wrapper`）。
+  - 开关 UI：`BatchTimelinePanel` 展开态顶部工具行内渲染与线上同款 antd `Checkbox`，**文案严格为「遮罩未来走势」**（class 为 `ant-checkbox-wrapper`）。
 
 ### 6.2 `maskFuture === true` 时的精确遮蔽矩阵（按日期 `F` 判断，不用批次序号）
 
@@ -235,10 +235,10 @@
    - 由于个股图 K 线右端物理截在 `<= F`，落在 `F` 之后的未来 S 点标记自然不会画出；**再加一道双保险**：传给 `KlineChart` 的 `trades` 在 `maskFuture === true` 时，对其中 `sellDate` 晚于 `F`（或无卖出日）的腿，克隆副本并把该副本的 `sellDate/sellPrice/pnlNet/retNet/exitReason/divCash/holdDays` 置为 `null`（仅内存 props 派生副本，不改原始数据），确保任何情况下都不画未来 S 点与卖出信息。
 2. **上层批次轨道色块与子条**：
    - **类别 C：`batchEndIdx <= FIdx`（在当前观察日 F 当天或之前已结束的批次，天然包含当前选中批次本身）**：
-     - 正常显示真实收益率红绿文字（未平仓批次只有 `batchEndIdx = dataEndIdx` 时才可能属于此类，显示浮动并标「浮」），批内子条按真实 `[buyIdx, legEndIdx]` 画真实红绿颜色与跨度，tooltip 展示真实买卖日期与收益贡献。**当前选中批次完整可见，无矛盾。**
+     - 正常显示真实收益率红绿文字（未平仓批次只有 `batchEndIdx = dataEndIdx` 时才可能属于此类，显示浮动并标「浮」），批内子条按真实 `[buyIdx, legEndIdx]` 画真实红绿颜色与跨度（块内最多直接画前 4 条，超 4 腿由收益左侧 `+N` 徽标弹出的剩余腿列表点选，见 §7.2），`<title>` tooltip 列出全部腿真实买卖日期与收益。**当前选中批次完整可见，无矛盾。**
    - **类别 B：`buyIdx <= FIdx` 且 `batchEndIdx > FIdx`（在观察日 F 之前已建仓、但到 F 还没全部卖完的批次——例如选中较短的早批次时，一只跨多周的长持批次还没走完）**：
-     - 色块显示 `第 N 批`，收益率位置显示「持有中…」（**不显示批次总收益率数字**，底色用中性蓝灰，不用最终盈亏红绿）。
-     - 批内每条腿子条右端统一截到 `FIdx` 绘制（即使某腿未来在 `F` 之后某天卖出，子条也画到 `F` 截止），颜色统一用中性蓝（`rgba(56,189,248,0.45)`）表示「截至观察日仍占用资金/持有部分」，**不画超过 `F` 的未来持有跨度、不标该股最终盈亏**。
+     - 色块显示 `第 N 批`（宽度足够时），收益率位置（标题行右侧）显示「持有中…」（**不显示批次总收益率数字**，底色用中性蓝灰，不用最终盈亏红绿）。
+     - **色块背景矩形右端也截到 `FIdx` 绘制**，批内子条右端统一截到 `FIdx`（即使某腿未来在 `F` 之后某天卖出也画到 `F` 截止），子条颜色统一用中性蓝（`rgba(56,189,248,0.45)`）表示「截至观察日仍占用资金/持有部分」，块内最多直接画前 4 条子条、不画 `+N` 徽标、不标注个股名称/代码，**不画超过 `F` 的未来持有跨度（含背景色块）、不标该股最终盈亏**。
      - tooltip 只展示买入日期与「截至当前观察日尚未全部平仓（后续卖出信息已遮蔽）」，不显示未来卖出日期与收益率。
    - **类别 A：`buyIdx > FIdx`（建仓日都在当前观察日 F 之后的批次——纯属未来决策）**：
      - 上层色块画统一暗灰占位样式，**只写 `未揭示批次`（或序号）**，**严禁画出批内腿数、个股名称/代码、各腿子条宽度或子条收益率**（因为未来买了哪几只票、拿几天同样是未来盲测秘密！子条区域留空或画一条通长浅灰底纹，不以腿数分行）。
@@ -268,13 +268,13 @@
 ### 7.1 位置与显隐
 
 - 占据线上原 `TimelinePanel` 的容器位置（`.br-timeline`：顶栏下方吸顶区、KPI 条与主区上方，保留线上已有的「展开 / 收起」能力与吸顶紧凑控制条逻辑）。
-- 展开时显示：操作/图例行 + **上层可滑批次轨道** + **下层缩略鸟瞰轴** + 底部控制行（含标准 antd 复选框「遮罩未来走势」）。
+- 展开时显示：操作/图例行（含标准 antd 复选框「遮罩未来走势」与操作提示文字）+ **上层可滑批次轨道** + **下层缩略鸟瞰轴**（纵向紧凑排布，底部不再单独占一行控制行）。
 - 收起时折叠为吸顶紧凑控制条：保留 `◀ 上一批`、当前批次标签（如 `第10批 03-11`）、`下一批 ▶`、展开按钮（**无播放按钮**）。
 
 ### 7.2 上层：可左右滑动的批次轨道
 
-- **坐标与宽度**：横坐标按交易日日期比例定位（浅色日历底尺每个交易日一格，格宽 `pxPerDay` 像素）。默认 `pxPerDay = 36`，`[－缩窄] [＋加宽]` 在 `[18, 76]` 范围内调节。轨道总像素宽 `trackW = L + dates.length * pxPerDay + R`。
-  - 外层用原生横向滚动容器（`overflow-x: auto; overflow-y: hidden`），内层为实际像素宽度 `trackW` 的 SVG（`width=trackW` 绘制，不用 `viewBox` 缩放至容器宽，保证文字 1:1 清晰）。
+- **坐标与宽度**：横坐标按交易日日期比例定位（浅色日历底尺每个交易日一格，格宽 `pxPerDay` 像素）。默认 `pxPerDay = 22`，`[－缩窄] [＋加宽]` 在 `[18, 76]` 范围内调节。轨道总像素宽 `trackW = L + dates.length * pxPerDay + R`。
+  - 外层用原生横向滚动容器（`overflow-x: auto; overflow-y: auto; max-height: 100px`），内层为实际像素宽度 `trackW` 的 SVG（`width=trackW` 绘制，不用 `viewBox` 缩放至容器宽，保证文字 1:1 清晰）；泳道多于可视高度时轨道框内可纵向滚动，切批自动把选中块纵向滚入视野。
   - **全部横向浏览方式**：
     1. 按住轨道左右拖动平移 `scrollLeft`（自绘 pointer 拖拽）；
     2. 触控板双指左右滑（原生横向滚动）；
@@ -282,7 +282,11 @@
     4. 标题栏按钮 `◀ 向左滑` / `向右滑 ▶`（每次平滑滚动约视口宽度的 1/3）。
   - **滚轮安全**：绝不把纵向 `deltaY` 劫持成横向滚动（悬停在时间轴上向下滚鼠标时网页照常上下滚动）；只响应原生横向滚动、拖拽、滚动条与按钮。
   - **拖动与点选区分**：按下移动超过 `5px` 为拖拽平移，松手抑制紧随的 `click`；不超过 `5px` 视为点击。
-- **色块与子条绘制规则**：普通状态与 `maskFuture` 状态分别严格按第 6.2、6.3 节矩阵绘制（包括重叠批次时按泳道贪心分行：重叠判定用色块在屏幕上实际绘制的起止区间是否相交；类别 A 未知未来块为避免泄露腿数按固定高度单块绘制，重叠时同样参与泳道分行）。
+- **色块与子条绘制规则**：普通状态与 `maskFuture` 状态分别严格按第 6.2、6.3 节矩阵绘制（包括重叠批次时按泳道贪心分行：泳道分配按批次 `[buyIdx, batchEndIdx]` 区间不相交贪心排列；所有块固定高度 `blockH = 56`（A 类也固定 56 高、不随腿数变化），`LANE_TOP = 18`、泳道行距 `LANE_PITCH = 62`、SVG 高 `height = 18 + laneCount * 62 + 14`）。
+  - **子条**：非 A 类最多直接画前 4 条腿子条（`MAX_SUB_BARS = 4`，自 `y+20` 起行距 `8.5`、高 `7`、`rx=1.5`），子条右端不超过实框右端；子条不内嵌小字 label，明细看悬停 `<title>`（C/normal 类 `<title>` 列出全部腿的名称、买卖日与收益）与左栏腿卡，选中腿以亮色描边高亮。
+  - **C/normal 类 `+N` 徽标**：当批内子条数超过 4 时，在标题行收益文字左侧绘制可点击的 `+N` 徽标（`.batch-more-legs[data-more-legs]`，含透明扩大热区 rect 且带 `pointer-events="all"`）。点击徽标只弹出该批剩余腿浮层（`batch-more-legs-pop` / `batch-more-legs-item` / `batch-more-legs-close`，位于 `batch-track-scroll` 外，**不冒泡触发选批**），不选中批次；浮层计入 `OverlayContext`（仅展开态且浮层打开时计数），收起（按钮或外部 `expanded=false`）、再打开其他浮层、点轨道其它块/子条/徽标均同步关闭并归零计数。点击剩余腿项调用 `onSelectTarget(bi, legIndex, true)`（严格 3 实参）并关闭浮层。浮层仅在 `item.showLegs && item.showBatchRet` 时渲染，任何情况下不泄露 B/A 信息。B 类不画 `+N` 徽标。
+  - **窄块防叠字**：按字符宽估算标题与右侧文字组（收益 + 可选 `+N`）宽度，若 `左批号宽 + 右侧组宽 + 14 > 块宽 w`，省略左侧「第 N 批」文字而保留收益与 `+N`（A 类的「未揭示」文本任何宽度下均保留）。
+  - **超长色块实框限宽 + 虚线延伸尾**：设 `drawEndIdx`（B 类为 `min(batchEndIdx, FIdx)`，其余为 `batchEndIdx`），`solidEndIdx = min(drawEndIdx, buyIdx + 45 - 1)`（`MAX_SOLID_DAYS = 45`）。实色背景框只画到 `solidEndIdx`；当 `drawEndIdx > solidEndIdx` 时，从实框右端到 `drawEndIdx` 对应轨道位置画一条 `<line class="batch-blk-tail">` 细虚线（`stroke="#64748b"`、`stroke-dasharray="4 3"`、**`pointer-events="none"` 不拦截鼠标**）。业务上的 `batchEndIdx`、收益估值、持有天数与观察线 `F` 完全不变，超出的视觉部分不再以大面积实色块遮挡后续日历；泳道贪心仍按原区间不相交分配（同泳道永不重叠）。选中块自动滚入的横向右端也按 `solidEndIdx` 计算。
 - **点击与键盘导航**：
   - 点色块空白/标题：选中该批次（`selectedBatchIdx`），`selectedLegIndex` 归 0，`focusStockCode` 更新为该批第一腿 `code`，`focusSectorCode` 与 `sectorViewCode` 更新为该批主线板块，`initialWindow.token` 递增使 K 线框到新默认区间。轨道滚动规则：**若选中块在轨道视口内已完全可见则保持 `scrollLeft` 不动，若不完全可见则平滑滚到使其居中**（避免点边缘可见块时画面大跳）。
   - 点子条：选中该批次 + `selectedLegIndex` 设为该腿下标、`focusStockCode` 设为该股；若 `kViewMode === 'sector'` 则切为 `'stock'`（若为 `'both'` 保持 `'both'`），`token` 递增，轨道保证该块可见。
@@ -304,10 +308,11 @@
 
 ### 7.4 下层：全回测批次盈亏缩略鸟瞰 + 联动视窗 brush
 
-- 固定撑满容器宽度的自绘 SVG（高约 44–50px），按批次序号均匀分布绘制全部批次的柱子，颜色与高度按第 6.2、6.3 节遮罩矩阵取值（类别 C 画真实红绿收益柱，类别 A/B 画统一固定高灰柱）。
-- 蓝色视窗 brush 框：反映上层 `scrollLeft` 与 `clientWidth` 在 `trackW` 中的比例位置（监听 `scroll` 事件只 `setAttribute` 更新 brush 的 `x/width`，不重绘 React 树，保证顺滑）。
-- 交互：拖动 brush 或点击缩略图空白处时，反向设置上层 `vp.scrollLeft` 使其对应居中并同步更新 brush。
-- 大批次数量（如 > 600 批）时柱宽自适应缩窄（最小像素宽 `1.5px`），brush 位置比例始终按批次序号与实际滚动比例精确映射，不因柱宽压缩错位。
+- 固定撑满容器宽度的自绘 SVG（`viewBox="0 0 1180 48"`、`width="100%" height="48"`、**`preserveAspectRatio="none"`** 确保内容横向铺满容器不两侧留白），颜色与高度按第 6.2、6.3 节遮罩矩阵取值（类别 C/normal 画真实红绿收益柱，类别 A/B 画统一固定高灰柱）。
+- **柱 X 与柱宽**：柱中心锚定该批建仓日在轨道上的 `trackX = L + buyIdx * pxPerDay`（建仓日左边缘对应的轨道坐标），经与 brush 完全相同的线性映射 `mapTrackX(u) = 10 + (u / trackW) * 1160` 映射到 mini 坐标 `cx = mapTrackX(trackX)`，柱 `x = clamp(cx - w/2, 10, 1170 - w)`；柱宽 `w = max(1.5, min(8, (1160 / max(1, n)) * 0.45))`（窄柱形而非扁宽横条），选中批带蓝色描边。
+- 蓝色视窗 brush 框：反映上层 `scrollLeft` 与 `clientWidth` 在 `trackW` 中的比例位置（`x = 10 + 1160 * scrollLeft / trackW`、`width = 1160 * clientWidth / trackW`，由 `computeBrushRect` 精确给出；监听 `scroll` 事件只 `setAttribute` 更新 brush 的 `x/width`，不重绘 React 树，保证顺滑）。因为柱 X 与 brush 共用同一 `mapTrackX` 映射，brush 精确框住当前视口内的批次柱。
+- 交互：拖动 brush 或点击缩略图空白处时，按互逆公式 `trackPos = ((frac * 1180 - 10) / 1160) * trackW`（其中 `frac` 为鼠标在 mini 容器内的横向比例）计算 `trackPos` 并反向设置 `vp.scrollLeft = clamp(trackPos - vp.clientWidth / 2, 0, maxScroll)` 使其对应居中，同时同步 brush。
+- 大批次数量（如 > 258 批）时柱宽自适应缩窄（最小像素宽 `1.5px`），不因柱宽压缩导致 brush 与柱位置错位。
 
 ## 8. 与其他层级策略、边界输入的适配
 
@@ -419,8 +424,8 @@
 4. **K 线工具栏不重复放「前复权/指标库/参数」**：这三项完整保留在 `KlineChart` 卡内原位置、原状态自治；外层工具栏只放三态显隐、排列、`隐藏卖后走势`、`复位批次视野` 与参考行业开关。主图 MA/EMA/BOLL 开关沿用卡内现有主图指标开关。
 5. **K 线滑动**：新增左键二维拖拽平移（按下即聚焦，`4px` 阈值区分单击），保留线上聚焦态全套滚轮（`Ctrl/⌘` 缩放、`deltaX` 横移、`deltaY` 纵向 `yPan`）；未聚焦普通滚轮（含 Ctrl/⌘+滚轮）仍滚网页（主人已确认保留先聚焦规则）。
 6. **板块选择联动**：维护单一 `sectorViewCode`，主图区最多同时 2 张图（绝不出现第 3 张参考行业图）；三态按钮在有任意板块代码来源时即显示（不受 `layerSector` 限制）。点板块 chip：`stock→sector`、`sector` 保持、`both` 保持仅换板块代码；点个股卡/子条/`↑`↓` 换股：`sector→stock`、`stock` 保持、`both` 保持仅换个股代码。
-7. **K 线视觉**：批次模式不画单日游标竖线（`hideDayCursor=true`），只画 `batch/leg/idle` 三种色带与当前批次相关个股 B/S；批次显隐配置用独立 `:batch` 记忆 key。
-8. **轨道参数**：默认 `pxPerDay = 36`（范围 18–76）；拖拽位移阈值 `5px` 区分点选；点色块已完全可见时不滚动、否则滚入居中；无自动播放、空格不绑导航；批次模式遮罩开关在批次时间轴展开态底部（文案「遮罩未来走势」），绑定独立 `batchMaskFuture` state、默认 `false`（按日模式 `maskFuture` 独立且仍默认 `true`）。
+7. **K 线视觉**：批次模式不画单日游标竖线（`hideDayCursor=true`），只画 `batch/leg/idle` 三种色带与当前批次相关个股 B/S；批次显隐配置用独立 `:batch` 记忆 key。批次模式向 `KlineChart` 传可选 `subStagePerPaneH = 100`：副图舞台总高按显示副图数自适应（`N >= 1` 时 `20 + N * 100`，单 MACD 副图总高 120px，钉住多副图自动加高，`N = 0` 时 56），按日模式不传该 prop、副图舞台仍为 `STAGE_H`（290 等）不变；配合紧凑时间轴与 KPI 摘要，1440×900 首屏在展开时间轴且「只看个股」时主图（290px）与 MACD 副图完整可见（副图底边 ≤ 900）。个股 K 线 `payload.name` 缺失时依次从方案持仓/候选/成交/事件收集的 `stockNames`、行情库 `stock_basic`（`type=1` 股票，`BaostockDriver.lookupStockName`）补齐；标题与按日「当前个股」行在 `name === code` 时只显示一次代码（不显示 `600519（600519）`）。
+8. **轨道参数**：默认 `pxPerDay = 22`（范围 18–76）；拖拽位移阈值 `5px` 区分点选；点色块横向已完全可见时不滚动、否则滚入居中（纵向超出可视区时自动最小滚动至可见）；无自动播放、空格不绑导航；批次模式遮罩开关在批次时间轴展开态顶部工具行内（文案「遮罩未来走势」），绑定独立 `batchMaskFuture` state、默认 `false`（按日模式 `maskFuture` 独立且仍默认 `true`）。
 9. **视图模式持久化与纯板块/纯净值兜底**：`viewMode` 存 `localStorage` key `br:viewMode:v1`（无批次方案强制 `'date'` 且不显示切换）；旧 Vitest 与 E2E 允许在公共准备 helper 预置 `'date'` 而不改旧断言。`FactorCard` 保留在左栏底部且参考日期取聚焦腿建仓日。
 10. **成交明细跳转**：`TradesDrawer` 新增 `onJumpTradeDetail` 结构化回调；尊重当前 `viewMode` 不强切（按日模式走原 `onJumpToTrade` 原逻辑）；批次模式下「看买点/看卖点」定位到所属批次并聚焦该股且 `kViewMode='stock'`，「事件跳转当日」优先定位当天建仓批次再定位覆盖批次、无匹配则提示。
 
