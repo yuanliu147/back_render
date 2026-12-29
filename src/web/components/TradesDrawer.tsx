@@ -4,12 +4,21 @@ import type { ColumnsType } from 'antd/es/table';
 import type { ReplayEvent, Trade } from '../../shared/types';
 import { useOverlayCounter } from '../context/AppContexts';
 
+export interface TradeJumpInfo {
+  kind: 'buy' | 'sell' | 'event';
+  date: string;
+  code?: string;
+  sectorCode?: string;
+  trade?: Trade;
+}
+
 export interface TradesDrawerProps {
   open: boolean;
   trades: Trade[];
   events?: ReplayEvent[];
   onClose: () => void;
-  onJumpToTrade: (date: string, code?: string, sectorCode?: string) => void;
+  onJumpToTrade?: (date: string, code?: string, sectorCode?: string) => void;
+  onJumpTradeDetail?: (info: TradeJumpInfo) => void;
 }
 
 const UP = '#f04b5f';
@@ -18,12 +27,24 @@ const DOWN = '#16b876';
 type TradeRow = Trade & { key: string };
 type EventRow = { key: string; date: string; side: string; code: string; msg: string };
 
-export function TradesDrawer({ open, trades, events = [], onClose, onJumpToTrade }: TradesDrawerProps) {
+export function TradesDrawer({
+  open,
+  trades,
+  events = [],
+  onClose,
+  onJumpToTrade = () => {},
+  onJumpTradeDetail,
+}: TradesDrawerProps) {
   useOverlayCounter(open);
   const [search, setSearch] = useState('');
   const [year, setYear] = useState('');
   const [exitReason, setExitReason] = useState('');
   const [pnlDirection, setPnlDirection] = useState('');
+
+  const emit = (info: TradeJumpInfo, d: string, c?: string, s?: string) => {
+    if (onJumpTradeDetail) onJumpTradeDetail(info);
+    else onJumpToTrade(d, c, s);
+  };
 
   const columns: ColumnsType<TradeRow> = [
     { title: '代码', dataIndex: 'code', key: 'code', width: 90 },
@@ -74,7 +95,17 @@ export function TradesDrawer({ open, trades, events = [], onClose, onJumpToTrade
       width: 170,
       render: (_, t) => (
         <div style={{ display: 'flex', gap: 6 }}>
-          <Button size="small" onClick={() => onJumpToTrade(t.buyDate, t.code, t.sectorCode)}>
+          <Button
+            size="small"
+            onClick={() =>
+              emit(
+                { kind: 'buy', date: t.buyDate, code: t.code, sectorCode: t.sectorCode, trade: t },
+                t.buyDate,
+                t.code,
+                t.sectorCode,
+              )
+            }
+          >
             看买点
           </Button>
           <Button
@@ -82,7 +113,13 @@ export function TradesDrawer({ open, trades, events = [], onClose, onJumpToTrade
             disabled={!t.sellDate}
             title={t.sellDate ? undefined : '尚未平仓'}
             onClick={() => {
-              if (t.sellDate) onJumpToTrade(t.sellDate, t.code, t.sectorCode);
+              if (t.sellDate)
+                emit(
+                  { kind: 'sell', date: t.sellDate, code: t.code, sectorCode: t.sectorCode, trade: t },
+                  t.sellDate,
+                  t.code,
+                  t.sectorCode,
+                );
             }}
           >
             看卖点
@@ -143,7 +180,16 @@ export function TradesDrawer({ open, trades, events = [], onClose, onJumpToTrade
       key: 'op',
       width: 110,
       render: (_, row) => (
-        <Button size="small" onClick={() => onJumpToTrade(row.date, row.code || undefined)}>
+        <Button
+          size="small"
+          onClick={() =>
+            emit(
+              { kind: 'event', date: row.date, code: row.code || undefined },
+              row.date,
+              row.code || undefined,
+            )
+          }
+        >
           跳转当日
         </Button>
       ),

@@ -455,6 +455,7 @@ afterAll(() => {
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.localStorage.setItem('br:viewMode:v1', 'date');
 });
 
 afterEach(() => {
