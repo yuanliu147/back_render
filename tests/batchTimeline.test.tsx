@@ -626,4 +626,70 @@ describe('BatchTimelinePanel 交互', () => {
     fireEvent.scroll(vp);
     expect(brush!.getAttribute('x')).toBe(brushX);
   });
+
+  it('打开重叠浮层后点击 batch-collapse 收起：overlayCount 归零且重展开不出现过期浮层', () => {
+    const props = makePanelProps({ selectedBatchIdx: 0, maskFuture: true });
+
+    function ControlledExpanded() {
+      const [expanded, setExpanded] = useState(true);
+      return (
+        <BatchTimelinePanel
+          {...props}
+          expanded={expanded}
+          onExpandedChange={(v) => setExpanded(v)}
+        />
+      );
+    }
+
+    render(
+      <Harness>
+        <ControlledExpanded />
+      </Harness>,
+    );
+    const vp = screen.getByTestId('batch-track-scroll');
+    fireEvent.click(vp.querySelector('[data-cal="3"]')!);
+    expect(screen.getByTestId('batch-overlap-pop')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+
+    fireEvent.click(screen.getByTestId('batch-collapse'));
+    expect(screen.getByTestId('batch-timeline-compact')).toBeInTheDocument();
+    expect(screen.queryByTestId('batch-overlap-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+
+    fireEvent.click(screen.getByTestId('batch-expand'));
+    expect(screen.getByTestId('batch-timeline-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('batch-overlap-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+  });
+
+  it('打开重叠浮层后外部令 expanded=false（模拟 T 键）：overlayCount 归零且重展开不复活过期浮层', () => {
+    const props = makePanelProps({ selectedBatchIdx: 0, maskFuture: true, expanded: true });
+    const { rerender } = render(
+      <Harness>
+        <BatchTimelinePanel {...props} />
+      </Harness>,
+    );
+    const vp = screen.getByTestId('batch-track-scroll');
+    fireEvent.click(vp.querySelector('[data-cal="3"]')!);
+    expect(screen.getByTestId('batch-overlap-pop')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('1');
+
+    rerender(
+      <Harness>
+        <BatchTimelinePanel {...props} expanded={false} />
+      </Harness>,
+    );
+    expect(screen.getByTestId('batch-timeline-compact')).toBeInTheDocument();
+    expect(screen.queryByTestId('batch-overlap-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+
+    rerender(
+      <Harness>
+        <BatchTimelinePanel {...props} expanded={true} />
+      </Harness>,
+    );
+    expect(screen.getByTestId('batch-timeline-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('batch-overlap-pop')).toBeNull();
+    expect(screen.getByTestId('overlay-count').textContent).toBe('0');
+  });
 });

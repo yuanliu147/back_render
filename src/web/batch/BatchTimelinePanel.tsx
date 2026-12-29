@@ -65,7 +65,11 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
 
   const [pxPerDay, setPxPerDay] = useState(36);
   const [overlapState, setOverlapState] = useState<OverlapState | null>(null);
-  useOverlayCounter(overlapState !== null);
+  useOverlayCounter(expanded && overlapState !== null);
+
+  useEffect(() => {
+    if (!expanded) setOverlapState(null);
+  }, [expanded]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const miniWrapRef = useRef<HTMLDivElement | null>(null);
@@ -324,7 +328,10 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
               size="small"
               data-testid="batch-collapse"
               style={{ marginLeft: 'auto' }}
-              onClick={() => onExpandedChange(false)}
+              onClick={() => {
+                setOverlapState(null);
+                onExpandedChange(false);
+              }}
             >
               收起时间轴
             </Button>
