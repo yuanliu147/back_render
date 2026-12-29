@@ -413,4 +413,74 @@ describe('BatchSummaryBar 与 BatchSidebar', () => {
     expect(getContribRow(2)).toHaveTextContent('--');
     expect(screen.getByTestId('batch-contrib-card').textContent ?? '').not.toContain('NaN%');
   });
+
+  it('未平仓腿估值加载中不误标价格缺失 仅买入基准价缺失时提示', () => {
+    const baseProps = {
+      extremes: { maxGainPct: null, maxLossPct: null },
+      selectedLegIndex: 0,
+      sectorChips: [],
+      sectorViewCode: null,
+      showSectorSection: false,
+      onSelectLeg: vi.fn(),
+      onSelectSectorChip: vi.fn(),
+    };
+
+    // 用例 A：买入价 100 已知，lastClose 尚未加载 → legRetPct/priceMissing 为 null/true 但 entryPrice=100
+    const openLoading = deriveBatches(
+      [mkTrade({
+        code: '601127', name: '赛力斯', buyDate: '2024-03-11', sellDate: null,
+        buyPrice: 100, sellPrice: 888, exitReason: '神秘卖出原因',
+      })],
+      DATES,
+      DATA_END,
+    )[0];
+    const loadingStats = computeBatchReturns(openLoading, {}, {});
+    expect(loadingStats.legs[0].entryPrice).toBe(100);
+    expect(loadingStats.legs[0].priceMissing).toBe(true);
+
+    const { rerender } = render(
+      <BatchSidebar {...baseProps} batch={openLoading} stats={loadingStats} />,
+    );
+    const cardA = getLegCard(0);
+    expect(cardA).toHaveTextContent('未平仓');
+    expect(cardA).toHaveTextContent('买 100.00');
+    expect(cardA).toHaveTextContent('浮 --');
+    expect(cardA.textContent ?? '').not.toContain('价格缺失');
+    expect(cardA).not.toHaveTextContent('888');
+    expect(cardA).not.toHaveTextContent('神秘卖出原因');
+
+    // 用例 B：买入价本身也缺失（buyPrice=null、entryFallback={}、lastClose={}）→ entryPrice=null
+    const openNoBuyPrice = deriveBatches(
+      [mkTrade({
+        code: '601127', name: '赛力斯', buyDate: '2024-03-11', sellDate: null,
+        buyPrice: null, sellPrice: null, exitReason: '神秘卖出原因',
+      })],
+      DATES,
+      DATA_END,
+    )[0];
+    const noBuyStats = computeBatchReturns(openNoBuyPrice, {}, {});
+    expect(noBuyStats.legs[0].entryPrice).toBeNull();
+
+    rerender(
+      <BatchSidebar {...baseProps} batch={openNoBuyPrice} stats={noBuyStats} />,
+    );
+    const cardB = getLegCard(0);
+    expect(cardB).toHaveTextContent('未平仓');
+    expect(cardB.textContent ?? '').toContain('价格缺失');
+    expect(cardB).not.toHaveTextContent('888');
+    expect(cardB).not.toHaveTextContent('神秘卖出原因');
+    expect(cardB.textContent ?? '').not.toContain('NaN%');
+
+    // 已平仓腿估值缺失但买入价存在时也不标价格缺失；买入价真缺失时才标状态标签
+    const closedLoading = deriveBatches(
+      [mkTrade({ code: '600001', name: '测试股', buyDate: '2024-03-11', sellDate: '2024-03-15', buyPrice: 50, sellPrice: null })],
+      DATES,
+      DATA_END,
+    )[0];
+    rerender(
+      <BatchSidebar {...baseProps} batch={closedLoading} stats={computeBatchReturns(closedLoading, {}, {})} />,
+    );
+    const cardClosed = getLegCard(0);
+    expect(cardClosed.textContent ?? '').not.toContain('价格缺失');
+  });
 });

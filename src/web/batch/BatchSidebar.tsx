@@ -81,15 +81,17 @@ export function BatchSidebar(props: BatchSidebarProps): JSX.Element {
             let statusTags: string[];
             if (isLegOpen) {
               // 未平仓红线：绝不读取 sellPrice / exitReason / holdDays / pnlNet / retNet / divCash
+              // 状态标签严格只显示「未平仓」；仅买入基准价缺失时在价格说明中追加提示（估值加载中不标缺失）
               priceText = `买 ${fmtPrice(leg.trade.buyPrice)} → 持有中`;
+              if (info != null && info.entryPrice == null) priceText += '（价格缺失）';
               statusTags = ['未平仓'];
             } else {
               priceText = `买 ${fmtPrice(leg.trade.buyPrice)} → 卖 ${fmtPrice(leg.trade.sellPrice)}`;
               statusTags = [leg.legEndIdx < batch.batchEndIdx ? '提前离场' : '期末离场'];
               const reason = leg.trade.exitReason;
               if (typeof reason === 'string' && reason.trim() !== '') statusTags.push(reason);
+              if (info != null && info.entryPrice == null) statusTags.push('价格缺失');
             }
-            if (info?.priceMissing) statusTags.push('价格缺失');
             const daysText = `${leg.legEndIdx - leg.buyIdx + 1} 天`;
 
             return (
