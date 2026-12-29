@@ -7,7 +7,7 @@ import type { KlineKind, Manifest } from '../shared/types';
 import { addDays, indexAtOrBefore, normalizeDate } from '../shared/dateCode';
 import { closeAllDrivers, openDrivers } from '../datasources/factory.js';
 import type { ResolvedDrivers } from '../datasources/types.js';
-import { loadKlinePayload } from '../datasources/kline.js';
+import { collectStockNames, loadKlinePayload } from '../datasources/kline.js';
 import { getMarketPayload } from '../market/service.js';
 import {
   listRuns,
@@ -87,6 +87,7 @@ export async function createBackRenderServer(opts: {
 }> {
   const webRoot = path.resolve(opts.webRoot ?? defaultWebRoot());
   const runInfoCache = new Map<string, { runDir: string; manifest: Manifest }>();
+  const stockNamesCache = new Map<string, Record<string, string>>();
   const driversCache = new Map<string, ResolvedDrivers>();
   const driverRefreshChains = new Map<string, Promise<void>>();
   const retiredDrivers = new Set<ResolvedDrivers>();
@@ -238,6 +239,7 @@ export async function createBackRenderServer(opts: {
           return;
         }
         runInfoCache.clear();
+        stockNamesCache.clear();
         readRunsIndex(opts.paths);
         sendJson(res, 200, { ok: true });
         return;
@@ -384,10 +386,32 @@ export async function createBackRenderServer(opts: {
             return;
           }
           const drivers = await getDrivers(info.runDir, info.manifest);
+          let stockNames: Record<string, string> | undefined;
+          if (kindParam === 'stock') {
+            const cachedNames = stockNamesCache.get(info.runDir);
+            if (cachedNames) {
+              stockNames = cachedNames;
+            } else {
+              const lists: unknown[][] = [];
+              for (const p of info.manifest.plans ?? []) {
+                for (const kind of ['trades', 'positions', 'candidates', 'events'] as PlanDataKind[]) {
+                  try {
+                    const rows = await readPlanDataFile(info.runDir, info.manifest, kind, p.id);
+                    if (Array.isArray(rows)) lists.push(rows);
+                  } catch {
+                    // 单个名称来源读取失败不影响 K 线主流程
+                  }
+                }
+              }
+              stockNames = collectStockNames(lists);
+              stockNamesCache.set(info.runDir, stockNames);
+            }
+          }
           const payload = await loadKlinePayload(kindParam as KlineKind, code, {
             manifest: info.manifest,
             runDir: info.runDir,
             drivers,
+            stockNames,
           });
           if ('missing' in payload && payload.missing) {
             sendJson(res, 404, payload);

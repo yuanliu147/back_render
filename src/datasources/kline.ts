@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { KBar, KlineKind, KlinePayload, Manifest } from '../shared/types';
-import { addDays, alignSeriesByDate, normalizeCode6 } from '../shared/dateCode';
+import { addDays, alignSeriesByDate, isBoardCode, normalizeCode6 } from '../shared/dateCode';
 import { boardRankAlignedSeries } from '../shared/sectorScores';
 import type { ResolvedDrivers } from './types';
 
@@ -9,6 +9,36 @@ export interface KlineContext {
   manifest: Manifest;
   runDir: string;
   drivers: ResolvedDrivers;
+  /** 可选：回测持仓/候选/成交/事件中收集到的 6 位股票代码 -> 中文名映射 */
+  stockNames?: Record<string, string>;
+}
+
+/** 从扁平记录（trades/events）或快照（positions/candidates 的 items）提取个股中文名，先到先得，跳过板块项 */
+export function collectStockNames(lists: Iterable<unknown[]>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const addItem = (item: unknown) => {
+    if (!item || typeof item !== 'object') return;
+    const rec = item as Record<string, unknown>;
+    if (rec.type === 'board') return;
+    const rawCode = rec.code == null ? '' : String(rec.code).trim();
+    if (!rawCode) return;
+    const c6 = normalizeCode6(rawCode);
+    if (!c6 || isBoardCode(c6)) return;
+    const rawName = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!rawName || rawName === rawCode || rawName === c6) return;
+    if (out[c6] === undefined) out[c6] = rawName;
+  };
+  for (const list of lists) {
+    if (!Array.isArray(list)) continue;
+    for (const row of list) {
+      if (row && typeof row === 'object' && Array.isArray((row as { items?: unknown }).items)) {
+        for (const it of (row as { items: unknown[] }).items) addItem(it);
+      } else {
+        addItem(row);
+      }
+    }
+  }
+  return out;
 }
 
 interface KlineOverrideFile {
@@ -36,6 +66,12 @@ export async function loadKlinePayload(
   const sectorName = ctx.manifest.sectorUniverse?.find(
     (u) => u.code === code || u.code === normalizeCode6(code),
   )?.name;
+  const stockName =
+    kind === 'stock'
+      ? ctx.stockNames?.[normalizeCode6(code)] ||
+        ctx.stockNames?.[code] ||
+        drivers.stocks.lookupStockName?.(normalizeCode6(code))
+      : undefined;
 
   const overrideFile = path.join(ctx.runDir, 'klines', `${kind}_${code}.json`);
   if (fs.existsSync(overrideFile)) {
@@ -48,11 +84,11 @@ export async function loadKlinePayload(
         `[back-render] warning: 覆盖 K 线文件 klines/${kind}_${code}.json 剔除 ${dropped} 根超过 dataEndDate(${dataEndDate}) 的 bar`,
       );
     }
-    name = (parsed.name && parsed.name.trim()) || sectorName || code;
+    name = (parsed.name && parsed.name.trim()) || stockName || sectorName || code;
   } else if (kind === 'stock') {
     rawBars = await drivers.stocks.getStockKline(normalizeCode6(code), start, dataEndDate, dataEndDate);
     rawBars = (rawBars ?? []).filter((b) => b && b.date <= dataEndDate);
-    name = sectorName || code;
+    name = stockName || sectorName || code;
   } else if (kind === 'index') {
     rawBars = await drivers.indices.getIndexKline(code, start, dataEndDate, dataEndDate);
     rawBars = (rawBars ?? []).filter((b) => b && b.date <= dataEndDate);

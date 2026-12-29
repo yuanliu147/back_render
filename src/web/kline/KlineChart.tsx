@@ -177,7 +177,7 @@ function MainToolbar(p: MainToolbarProps) {
       }}
     >
       <span style={{ fontWeight: 600, fontSize: 13, color: TEXT, marginRight: 4 }}>
-        {p.name}（{p.code}）
+        {p.name && p.name !== p.code ? `${p.name}（${p.code}）` : p.code}
       </span>
       {p.focused && <span style={{ color: ACCENT, fontSize: 11, marginRight: 4 }}>● 已聚焦</span>}
 

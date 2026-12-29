@@ -1483,10 +1483,13 @@ function AppInner(props: AppProps) {
       </div>
     );
 
+  const dateStockPayload = klinePayloadOf(stockEntryKey);
   const stockInfoLine = focusStockCode != null && (
     <div className="br-kline-info">
       <span>
-        当前个股：{klinePayloadOf(stockEntryKey)?.name ?? focusStockCode}（{focusStockCode}）
+        当前个股：{dateStockPayload?.name && dateStockPayload.name !== focusStockCode
+          ? `${dateStockPayload.name}（${focusStockCode}）`
+          : focusStockCode}
       </span>
       {isStockHeldToday ? (
         <Tag color="blue" style={{ marginLeft: 8 }}>

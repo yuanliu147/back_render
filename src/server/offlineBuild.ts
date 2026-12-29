@@ -11,7 +11,7 @@ import type {
 import { resolvePaths, resolveDistFile, type ResolvedPaths } from '../shared/paths';
 import { addDays, alignSeriesByDate, isBoardCode, normalizeCode6 } from '../shared/dateCode';
 import { openDrivers } from '../datasources/factory';
-import { loadKlinePayload } from '../datasources/kline';
+import { collectStockNames, loadKlinePayload } from '../datasources/kline';
 import { ensureMarketComplete } from '../market/service';
 import { readPlanDataFile } from './runStore';
 
@@ -365,6 +365,14 @@ export async function buildOfflineSite(
         planRows.set(p.id, entry);
       }
 
+      const nameLists: unknown[][] = [];
+      for (const entry of planRows.values()) {
+        for (const kind of ['trades', 'positions', 'candidates', 'events'] as PlanDataKind[]) {
+          if (Array.isArray(entry[kind])) nameLists.push(entry[kind]);
+        }
+      }
+      const stockNames = collectStockNames(nameLists);
+
       const targets = collectTargetCodes(manifest, planRows, opts);
 
       // 全局交易日轴 datesAxis：沪深300 交易日 + 覆盖 K 线额外日期；为空时用已加载标的 K 线日期并集兜底
@@ -393,7 +401,7 @@ export async function buildOfflineSite(
       for (const t of targetTriples) {
         assertSafeSegment(t.code, '标的代码');
         const kd = await withBusyRetry(() =>
-          loadKlinePayload(t.kind, t.code, { manifest, runDir: absRunDir, drivers }),
+          loadKlinePayload(t.kind, t.code, { manifest, runDir: absRunDir, drivers, stockNames }),
         );
         if ('missing' in kd) {
           console.error(`[back-render] warning: 离线导出跳过缺失行情的标的 ${t.kind}:${t.code}（${kd.reason}）`);

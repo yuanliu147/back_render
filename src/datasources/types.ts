@@ -11,6 +11,8 @@ export interface StocksDriver {
   type: string;
   sourceKey: string; // type + path + 文件 size/mtime 的哈希（用于缓存隔离）
   getStockKline(code6: string, start: string, end: string, dataEndDate: string): Promise<KBar[]>;
+  /** 可选：从行情库股票基础表查询个股中文简称（不支持该表的驱动可不实现） */
+  lookupStockName?(code6: string): string | undefined;
   getMarketDailyOne(date: string, dataEndDate: string): Promise<MarketDailyRow | null>;
   /** 返回的 totalAmt/mainAmt 为原始单位「元」（由 market/service.ts 统一除 1e8 转亿元），upCnt 等为家数 */
   getMarketDailyRange(start: string, end: string, dataEndDate: string): Promise<MarketDailyRow[]>;

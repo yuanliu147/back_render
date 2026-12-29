@@ -81,6 +81,22 @@ export class BaostockDriver implements StocksDriver, IndicesDriver {
     return rows.map(rowToKBar).filter((b) => b.date <= endCap && b.date <= dataEndDate);
   }
 
+  lookupStockName(code6: string): string | undefined {
+    if (this.closed) return undefined;
+    const c6 = normalizeCode6(code6);
+    if (c6.length !== 6) return undefined;
+    const code = (c6.startsWith('6') ? 'sh.' : 'sz.') + c6;
+    try {
+      const r = this.db
+        .prepare('SELECT code_name FROM stock_basic WHERE code = ? AND type = 1')
+        .get(code) as { code_name?: unknown } | undefined;
+      return typeof r?.code_name === 'string' && r.code_name.trim() !== '' ? r.code_name.trim() : undefined;
+    } catch {
+      // 外部库缺 stock_basic 表或查询异常时静默跳过名称补齐
+      return undefined;
+    }
+  }
+
   async getMarketDailyOne(date: string, dataEndDate: string): Promise<MarketDailyRow | null> {
     if (date > dataEndDate) return null;
     const r = this.db

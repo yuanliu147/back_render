@@ -325,3 +325,22 @@ describe('KlineChart 批次模式窗口与区间色带', () => {
     });
   });
 });
+
+describe('KlineChart 标题在名称等于代码时不重复显示括号', () => {
+  it('name 等于 code 时标题只显示一次代码，有中文名时显示 名称（代码）', () => {
+    const basePayload = { ...makePayload(80), code: '600000', name: '600000' };
+    const props = makeProps(basePayload, { code: '600000' });
+    const { container, rerender } = render(<KlineChart {...props} />);
+
+    const titleSpan = () =>
+      Array.from(container.querySelectorAll('span')).find(
+        (s) => s.textContent === '600000' || s.textContent === '600000（600000）' || s.textContent?.includes('浦发银行'),
+      );
+    expect(container.textContent).not.toContain('600000（600000）');
+    expect(titleSpan()?.textContent).toBe('600000');
+
+    const namedPayload = { ...basePayload, name: '浦发银行' };
+    rerender(<KlineChart {...makeProps(namedPayload, { code: '600000', instanceKey: props.instanceKey })} />);
+    expect(container.textContent).toContain('浦发银行（600000）');
+  });
+});
