@@ -1644,6 +1644,7 @@ function AppInner(props: AppProps) {
         initialWindow={stockInitialWindow}
         maxVisibleDate={stockMaxVisibleDate}
         hideDayCursor={true}
+        subStagePerPaneH={100}
         testId="stock-kline-card"
       />
     ) : (
@@ -1675,6 +1676,7 @@ function AppInner(props: AppProps) {
         initialWindow={boardInitialWindow}
         maxVisibleDate={boardMaxVisibleDate}
         hideDayCursor={true}
+        subStagePerPaneH={100}
         testId="board-kline-card"
       />
     ) : (
@@ -1705,7 +1707,7 @@ function AppInner(props: AppProps) {
   }
 
   const batchKlineViewBar = (
-    <div className="br-kline-bar" data-testid="kline-view-bar">
+    <div className="br-kline-bar" data-testid="kline-view-bar" style={{ padding: '5px 10px', marginBottom: 6 }}>
       {showBatchSectors && (
         <div className="br-seg-group">
           <button
@@ -1949,7 +1951,7 @@ function AppInner(props: AppProps) {
         ) : null}
       </div>
 
-      <main className="br-columns">
+      <main className="br-columns" style={effectiveViewMode === 'batch' ? { marginTop: 6 } : undefined}>
         {effectiveViewMode === 'date' ? (
           <>
             <aside className="br-left">

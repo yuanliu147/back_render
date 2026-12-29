@@ -104,8 +104,16 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
   );
 
   const miniSvg = useMemo(
-    () => renderBatchMiniSvg({ batches, maskView, returns, selectedBatchIdx }),
-    [batches, maskView, returns, selectedBatchIdx],
+    () =>
+      renderBatchMiniSvg({
+        batches,
+        maskView,
+        returns,
+        selectedBatchIdx,
+        trackW,
+        pxPerDay,
+      }),
+    [batches, maskView, returns, selectedBatchIdx, trackW, pxPerDay],
   );
 
   const syncBrush = useCallback(() => {
@@ -284,7 +292,8 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
       if (rect.width <= 0 || vp.clientWidth <= 0) return;
       const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       const maxSL = Math.max(0, trackW - vp.clientWidth);
-      const targetLeft = frac * trackW - vp.clientWidth / 2;
+      const trackPos = Math.max(0, Math.min(trackW, ((frac * 1180 - 10) / 1160) * trackW));
+      const targetLeft = trackPos - vp.clientWidth / 2;
       vp.scrollLeft = Math.max(0, Math.min(maxSL, targetLeft));
       syncBrush();
     };
@@ -421,11 +430,11 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             background: '#131c2e',
             border: '1px solid #334155',
             borderRadius: 8,
-            padding: '8px 10px',
+            padding: '6px 10px',
             color: '#e5ecf6',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
             {navButtons}
             <Button size="small" data-testid="batch-scroll-left" onClick={() => scrollByStep(-1)}>
               ◀ 向左滑
@@ -474,7 +483,7 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             style={{
               overflowX: 'auto',
               overflowY: 'auto',
-              maxHeight: 230,
+              maxHeight: 100,
               borderRadius: 4,
               cursor: 'grab',
               userSelect: 'none',
@@ -487,7 +496,7 @@ export function BatchTimelinePanel(props: BatchTimelinePanelProps): React.JSX.El
             ref={miniWrapRef}
             data-testid="batch-mini-wrap"
             onMouseDown={handleMiniMouseDown}
-            style={{ width: '100%', marginTop: 4, lineHeight: 0, cursor: 'pointer', userSelect: 'none' }}
+            style={{ width: '100%', marginTop: 3, lineHeight: 0, cursor: 'pointer', userSelect: 'none' }}
             dangerouslySetInnerHTML={{ __html: miniSvg }}
           />
 

@@ -349,11 +349,20 @@ export function renderBatchMiniSvg(args: {
   maskView: BatchMaskView;
   returns: Record<string, BatchReturnStats | undefined>;
   selectedBatchIdx: number;
+  trackW?: number;
+  pxPerDay?: number;
 }): string {
-  const { batches, maskView, returns, selectedBatchIdx } = args;
+  const { batches, maskView, returns, selectedBatchIdx, trackW, pxPerDay } = args;
   const n = Math.max(1, batches.length);
-  const slot = 1140 / n;
-  const w = Math.max(1.5, slot - 2);
+  const slot = 1160 / n;
+  const w = Math.max(1.5, Math.min(8, slot * 0.45));
+  const pxDay = pxPerDay ?? 22;
+  const tw =
+    trackW && trackW > 0
+      ? trackW
+      : Math.max(1, ...batches.map((b) => b.batchEndIdx + 1), 1) * pxDay +
+        BATCH_TRACK_PAD_L +
+        BATCH_TRACK_PAD_R;
 
   let maxAbs = 5;
   for (let bi = 0; bi < batches.length; bi++) {
@@ -364,7 +373,7 @@ export function renderBatchMiniSvg(args: {
   }
 
   const parts: string[] = [
-    `<svg id="batch-mini-svg" data-testid="batch-mini-svg" viewBox="0 0 1180 48" width="100%" height="48" xmlns="http://www.w3.org/2000/svg">`,
+    `<svg id="batch-mini-svg" data-testid="batch-mini-svg" viewBox="0 0 1180 48" width="100%" height="48" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">`,
     `<rect x="0" y="0" width="1180" height="48" fill="${BG}"/>`,
     `<line x1="10" y1="26" x2="1170" y2="26" stroke="${A_STROKE}" stroke-width="1" pointer-events="none"/>`,
   ];
@@ -372,7 +381,9 @@ export function renderBatchMiniSvg(args: {
   for (let bi = 0; bi < batches.length; bi++) {
     const b = batches[bi];
     const kind = maskView.items[bi]?.barKind ?? 'real';
-    const x = 20 + bi * slot;
+    // 柱中心锚定该批建仓日在上层日历轨道上的 trackX，与 brush 使用同一 trackX -> miniX 线性映射
+    const cx = 10 + ((BATCH_TRACK_PAD_L + b.buyIdx * pxDay) / tw) * 1160;
+    const x = Math.max(10, Math.min(1170 - w, cx - w / 2));
     const selAttrs = bi === selectedBatchIdx ? ` stroke="${ACCENT}" stroke-width="1"` : '';
     if (kind === 'neutral') {
       parts.push(

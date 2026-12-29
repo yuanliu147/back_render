@@ -344,3 +344,27 @@ describe('KlineChart 标题在名称等于代码时不重复显示括号', () =>
     expect(container.textContent).toContain('浦发银行（600000）');
   });
 });
+
+describe('KlineChart 副图舞台按显示个数自适应（可选 prop）', () => {
+  it('不传 subStagePerPaneH 时默认副图舞台仍为 290px（保持按日原行为）', () => {
+    const payload = makePayload(80);
+    const { container } = render(<KlineChart {...makeProps(payload)} />);
+    expect(container.querySelector('svg.kline-sub-svg')?.getAttribute('height')).toBe('290');
+  });
+
+  it('传 subStagePerPaneH=104 时单 MACD 副图总高 124px，钉住 VOL 后自动加高到 228px', () => {
+    const payload = makePayload(80);
+    const { container } = render(
+      <KlineChart {...makeProps(payload, { subStagePerPaneH: 104 })} />,
+    );
+    expect(container.querySelector('svg.kline-sub-svg')?.getAttribute('height')).toBe('124');
+    expect((container.querySelector('.kline-sub-box') as HTMLElement).style.height).toBe('124px');
+
+    const pinBtn = container.querySelector('[data-testid="pin-sub-vol"]')!;
+    expect(pinBtn).not.toBeNull();
+    fireEvent.click(pinBtn);
+
+    expect(container.querySelector('svg.kline-sub-svg')?.getAttribute('height')).toBe('228');
+    expect((container.querySelector('.kline-sub-box') as HTMLElement).style.height).toBe('228px');
+  });
+});

@@ -61,6 +61,7 @@ export interface KlineChartProps {
   initialWindow?: { startDate: string; endDate: string; token: string | number } | null;
   maxVisibleDate?: string | null;
   hideDayCursor?: boolean;
+  subStagePerPaneH?: number;
 }
 
 /** 会话内按 instanceKey 记忆完整视图状态（隐藏卸载后再挂载恢复）。 */
@@ -523,7 +524,14 @@ export function KlineChart(props: KlineChartProps) {
   const gatedMainSvg = mainSvgGateRef.current.locked ? mainSvgGateRef.current.frozenSvg : mainSvg;
 
   const subStage = useMemo<{ svg: string; height: number }>(() => {
-    if (!props.payload) return { svg: '', height: STAGE_H[view.stageSize] ?? STAGE_H.normal };
+    const perPane = props.subStagePerPaneH;
+    const overrideH =
+      perPane != null
+        ? view.viewSubs.length === 0
+          ? 56
+          : 20 + view.viewSubs.length * perPane
+        : undefined;
+    if (!props.payload) return { svg: '', height: overrideH ?? (STAGE_H[view.stageSize] ?? STAGE_H.normal) };
     return renderSubStageSvg({
       width,
       payload: props.payload,
@@ -532,8 +540,9 @@ export function KlineChart(props: KlineChartProps) {
       inspectBarIdx: readIdx,
       view,
       subSpecs,
+      heightOverride: overrideH,
     });
-  }, [props.payload, width, s, e, readIdx, view, subSpecs]);
+  }, [props.payload, props.subStagePerPaneH, width, s, e, readIdx, view, subSpecs]);
 
   // 宽度自适应：测量主图 SVG 的父容器 clientWidth，保证 viewBox 宽度与 SVG clientWidth 1:1
   useLayoutEffect(() => {

@@ -9,6 +9,8 @@ import { computeBatchMaskView } from '../src/web/batch/batchModel';
 import type { BatchLeg, BatchModel, BatchReturnStats } from '../src/web/batch/types';
 import {
   BATCH_TRACK_PAD_L,
+  computeBrushRect,
+  renderBatchMiniSvg,
   renderBatchTrackSvg,
 } from '../src/web/batch/renderBatchTimeline';
 import { BatchTimelinePanel, type BatchTimelinePanelProps } from '../src/web/batch/BatchTimelinePanel';
@@ -391,5 +393,127 @@ describe('B 类色块不越过观察线 F、超长块虚线尾与窄块防叠字
     expect(h1).toBe('56');
     expect(h2).toBe(h1);
     expect(blockEl(svg, 2).querySelectorAll('[data-leg]')).toHaveLength(0);
+  });
+});
+
+describe('鸟瞰柱形收窄与日历轨道 X 轴对齐', () => {
+  it('柱宽 <=8px，柱中心与 brush 共用 trackX 线性映射，SVG preserveAspectRatio=none', () => {
+    const batches = Array.from({ length: 19 }, (_, i) => {
+      const buyIdx = i * 5;
+      return makeBatch(`m${i}`, i + 1, [makeLeg(0, `60${String(i).padStart(4, '0')}`, `股${i}`, buyIdx, buyIdx + 4)]);
+    });
+    const returns: Record<string, BatchReturnStats> = {};
+    batches.forEach((b, i) => {
+      returns[b.id] = makeStats((i % 5 - 2) * 3.5, 1);
+    });
+    const maskView = computeBatchMaskView(batches, 0, DATES, false);
+    const trackW = 6000;
+    const pxPerDay = 22;
+
+    const svg = renderBatchMiniSvg({
+      batches,
+      maskView,
+      returns,
+      selectedBatchIdx: 2,
+      trackW,
+      pxPerDay,
+    });
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const rootSvg = doc.querySelector('svg#batch-mini-svg')!;
+    expect(rootSvg).not.toBeNull();
+    expect(rootSvg.getAttribute('preserveAspectRatio')).toBe('none');
+    expect(rootSvg.getAttribute('viewBox')).toBe('0 0 1180 48');
+
+    const rects = Array.from(doc.querySelectorAll('rect.batch-mini-bar'));
+    expect(rects).toHaveLength(19);
+    const bars = rects.map((r) => ({
+      bi: Number(r.getAttribute('data-bi')),
+      x: Number(r.getAttribute('x')),
+      w: Number(r.getAttribute('width')),
+      cx: Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2,
+    }));
+    for (const bar of bars) {
+      expect(bar.w).toBeGreaterThanOrEqual(1.5);
+      expect(bar.w).toBeLessThanOrEqual(8);
+      // 柱中心锚定在 buyIdx 对应的轨道 trackX 映射点（内区不贴边时精确相等）
+      const trackX = BATCH_TRACK_PAD_L + batches[bar.bi].buyIdx * pxPerDay;
+      const expectedCx = 10 + (trackX / trackW) * 1160;
+      if (expectedCx > 20 && expectedCx < 1160) {
+        expect(Math.abs(bar.cx - expectedCx)).toBeLessThan(0.5);
+      }
+    }
+
+    // brush 框选区间 [bx, bx+bw] 精确框住视口内批次柱，视口外较远批次不在 brush 内
+    for (const [scrollLeft, clientWidth] of [[0, 1400], [1200, 1400], [3500, 1400]] as const) {
+      const brush = computeBrushRect(scrollLeft, clientWidth, trackW);
+      const bx = brush.x;
+      const bw = brush.width;
+      for (const bar of bars) {
+        const trackX = BATCH_TRACK_PAD_L + batches[bar.bi].buyIdx * pxPerDay;
+        if (trackX >= scrollLeft + 30 && trackX <= scrollLeft + clientWidth - 30) {
+          expect(bar.cx).toBeGreaterThanOrEqual(bx - 1);
+          expect(bar.cx).toBeLessThanOrEqual(bx + bw + 1);
+        } else if (trackX < scrollLeft - clientWidth * 0.5 || trackX > scrollLeft + clientWidth * 1.5) {
+          expect(bar.cx < bx - 1 || bar.cx > bx + bw + 1).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('点击鸟瞰图位置与轨道日历 trackX 互逆（按点击点居中定位）', () => {
+    const batches = Array.from({ length: 12 }, (_, i) => {
+      const buyIdx = i * 8;
+      return makeBatch(`c${i}`, i + 1, [makeLeg(0, `60${String(i).padStart(4, '0')}`, `股${i}`, buyIdx, buyIdx + 5)]);
+    });
+    const returns: Record<string, BatchReturnStats> = {};
+    batches.forEach((b) => {
+      returns[b.id] = makeStats(2, 1);
+    });
+    const props: BatchTimelinePanelProps = {
+      dates: DATES,
+      batches,
+      maskView: computeBatchMaskView(batches, 0, DATES, false),
+      returns,
+      selectedBatchIdx: 0,
+      selectedLegIndex: 0,
+      onSelectTarget: vi.fn(),
+      onCalendarMiss: vi.fn(),
+      maskFuture: false,
+      onMaskFutureChange: vi.fn(),
+      expanded: true,
+      onExpandedChange: vi.fn(),
+      hint: null,
+    };
+    render(
+      <Harness>
+        <BatchTimelinePanel {...props} />
+      </Harness>,
+    );
+    const vp = screen.getByTestId('batch-track-scroll');
+    const trackW = Number(vp.querySelector('svg')!.getAttribute('width'));
+    Object.defineProperty(vp, 'clientWidth', { value: 300, configurable: true });
+    vp.scrollLeft = 0;
+
+    const miniWrap = screen.getByTestId('batch-mini-wrap');
+    vi.spyOn(miniWrap, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1180,
+      bottom: 48,
+      width: 1180,
+      height: 48,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    const bK = batches[1];
+    const trackX = BATCH_TRACK_PAD_L + bK.buyIdx * 22;
+    const clientX = 10 + (trackX / trackW) * 1160;
+    fireEvent.mouseDown(miniWrap, { button: 0, clientX });
+    fireEvent.mouseUp(window);
+
+    const expectedLeft = trackX - 300 / 2;
+    expect(Math.abs(vp.scrollLeft - expectedLeft)).toBeLessThan(1);
   });
 });

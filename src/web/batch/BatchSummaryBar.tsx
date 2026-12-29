@@ -16,12 +16,12 @@ const CARD_STYLE: CSSProperties = {
   border: '1px solid #24324a',
   borderRadius: 8,
   color: '#e5ecf6',
-  padding: '8px 10px',
+  padding: '5px 10px',
   minWidth: 0,
 };
 
 const TITLE_STYLE: CSSProperties = { fontSize: 11, color: '#8fa1bd' };
-const SUB_STYLE: CSSProperties = { fontSize: 11, color: '#8fa1bd', marginTop: 4 };
+const SUB_STYLE: CSSProperties = { fontSize: 11, color: '#8fa1bd', marginTop: 2 };
 
 function fmtSigned(v: number | null | undefined, digits: number): string {
   if (v == null || !Number.isFinite(v)) return '--';
@@ -72,7 +72,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
   const storyline = `本批${sectorName ? `主线 ${sectorName}` : '组合'}（${names}），整批${batch.isOpen ? '浮动' : '收益'} ${fmtSigned(batchRetPct, 1)}${hsText}。${bestWorstText}`;
 
   return (
-    <div data-testid="batch-summary-bar" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <div data-testid="batch-summary-bar" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div
         style={{
           display: 'grid',
@@ -82,7 +82,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
       >
         <div data-testid="batch-kpi-ret" style={CARD_STYLE}>
           <div style={TITLE_STYLE}>本批整体收益</div>
-          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: signedColor(batchRetPct) }}>
+          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 2, color: signedColor(batchRetPct) }}>
             {retMain}
           </div>
           <div style={SUB_STYLE}>{batch.isOpen ? '含未平仓（浮动未实现）' : '按买卖成交价计算'}</div>
@@ -90,13 +90,13 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
 
         <div data-testid="batch-kpi-range" style={CARD_STYLE}>
           <div style={TITLE_STYLE}>建仓 → 批次结束</div>
-          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 4, color: '#e5ecf6' }}>{rangeMain}</div>
+          <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2, color: '#e5ecf6' }}>{rangeMain}</div>
           <div style={SUB_STYLE}>{`跨 ${batch.batchEndIdx - batch.buyIdx + 1} 个交易日`}</div>
         </div>
 
         <div data-testid="batch-kpi-sector" style={CARD_STYLE}>
           <div style={TITLE_STYLE}>主线板块同期</div>
-          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: signedColor(sectorRetPct) }}>
+          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 2, color: signedColor(sectorRetPct) }}>
             {fmtSigned(sectorRetPct, 1)}
           </div>
           <div style={SUB_STYLE}>{sectorName ? `主线：${sectorName}` : '无主线板块'}</div>
@@ -104,7 +104,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
 
         <div data-testid="batch-kpi-hs300" style={CARD_STYLE}>
           <div style={TITLE_STYLE}>沪深300</div>
-          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: signedColor(hs300RetPct) }}>
+          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 2, color: signedColor(hs300RetPct) }}>
             {fmtSigned(hs300RetPct, 1)}
           </div>
           <div style={SUB_STYLE}>同期沪深300</div>
@@ -112,7 +112,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
 
         <div data-testid="batch-kpi-excess" style={CARD_STYLE}>
           <div style={TITLE_STYLE}>超额收益</div>
-          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 4, color: signedColor(excessPct) }}>
+          <div style={{ fontSize: 17, fontWeight: 600, marginTop: 2, color: signedColor(excessPct) }}>
             {fmtSigned(excessPct, 1)}
           </div>
           <div style={SUB_STYLE}>本批 − 沪深300</div>
@@ -124,7 +124,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
             style={{
               fontSize: 12,
               fontWeight: 600,
-              marginTop: 4,
+              marginTop: 2,
               color: '#38bdf8',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -146,7 +146,7 @@ export function BatchSummaryBar(props: BatchSummaryBarProps): JSX.Element {
           border: '1px solid #24324a',
           borderRadius: 8,
           color: '#8fa1bd',
-          padding: '6px 10px',
+          padding: '4px 10px',
           fontSize: 12,
           whiteSpace: 'nowrap',
           overflow: 'hidden',

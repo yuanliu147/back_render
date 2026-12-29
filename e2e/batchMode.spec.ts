@@ -397,3 +397,33 @@ test('层级自适应与兜底模式', async ({ page }) => {
     await expect(page.getByTestId('view-mode-switch')).toHaveCount(0);
   }
 });
+
+test('批次模式1440x900首屏完整露出主图与MACD副图且个股标题为中文名', async ({ page }) => {
+  const fx = ensureFixtures();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openReportPage(page, fx.runs.twoLayer.runId, { viewMode: 'batch' });
+  await waitForKlineRendered(page, 'stock-kline-card');
+
+  const stockCard = page.getByTestId('stock-kline-card');
+  const mainBoxBox = await stockCard.locator('.kline-main-box').boundingBox();
+  expect(mainBoxBox).not.toBeNull();
+  expect(Math.round(mainBoxBox!.height)).toBe(290);
+
+  const subBoxBox = await stockCard.locator('.kline-sub-box').boundingBox();
+  expect(subBoxBox).not.toBeNull();
+  expect(subBoxBox!.y).toBeGreaterThanOrEqual(0);
+  expect(subBoxBox!.y + subBoxBox!.height).toBeLessThanOrEqual(900);
+
+  // 标题应为 名称（6位代码），且名称非纯代码重复
+  const titleSpan = stockCard.locator('span').first();
+  const titleText = ((await titleSpan.textContent()) ?? '').trim();
+  const m = titleText.match(/^(.*)（(\d{6})）$/);
+  expect(m, `个股标题应含名称与代码，实际为：${titleText}`).not.toBeNull();
+  expect(m![1].trim()).not.toBe(m![2]);
+  expect(m![1]).toMatch(/[一-龥]/);
+
+  // 切回按日期浏览：原副图舞台固定 290px 不变
+  await page.locator('label.ant-segmented-item', { hasText: '按日期浏览' }).click();
+  await expect(page.getByTestId('timeline-date')).not.toHaveCount(0);
+  await expect(page.locator('.kline-sub-svg').first()).toHaveAttribute('height', '290');
+});

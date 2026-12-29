@@ -45,6 +45,7 @@ export interface RenderSubStageArgs {
   inspectBarIdx: number;
   view: KlineViewState;
   subSpecs: IndicatorRenderSpec[];
+  heightOverride?: number;
 }
 
 interface YDomain {
@@ -522,7 +523,7 @@ export function renderMainKlineSvg(args: RenderMainKlineArgs): string {
 
 export function renderSubStageSvg(args: RenderSubStageArgs): { svg: string; height: number } {
   const { width, payload, s, e, inspectBarIdx, view, subSpecs } = args;
-  const height = STAGE_H[view.stageSize] ?? STAGE_H.normal;
+  const height = args.heightOverride ?? STAGE_H[view.stageSize] ?? STAGE_H.normal;
   const right = Math.max(PLOT_LEFT + 20, width - PLOT_RIGHT_PAD);
   const xOf = makeXMapper(s, e, width);
   const out: string[] = [];
